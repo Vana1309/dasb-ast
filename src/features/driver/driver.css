@@ -1,0 +1,98 @@
+.driver nav[aria-label="Menu driver"] {
+  box-shadow: 0 3px 10px rgb(15 23 42 / 5%);
+}
+.driver nav button[aria-pressed="true"] {
+  background: var(--accent);
+}
+.driver main > section strong {
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+.driver main > section button {
+  line-height: 1.45;
+}
+.driver .driver-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+.driver-heading svg {
+  width: 19px;
+  height: 19px;
+  color: var(--accent);
+}
+.driver .field {
+  display: block;
+  min-height: 46px;
+  padding: 11px 12px;
+  font-size: 16px;
+  font-weight: 400;
+}
+.driver label > span:first-child {
+  font-size: 13px;
+}
+.driver button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.driver .btn {
+  min-height: 48px;
+  font-size: 14px;
+  padding: 12px 15px;
+}
+.driver .icon-button {
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}
+.driver .icon-button:hover {
+  background-color: #fef2f2;
+}
+.driver dialog header,
+.driver dialog footer {
+  flex-shrink: 0;
+  padding: 10px 16px;
+}
+.driver dialog header button {
+  min-width: 44px;
+  display: grid;
+  place-items: center;
+}
+.driver dialog form {
+  max-height: 92dvh;
+}
+.driver dialog footer {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.driver dialog footer .btn-primary {
+  flex-grow: 1;
+}
+.driver input[type="date"] {
+  appearance: none;
+  text-align: left;
+}
+.driver input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+@media (max-width: 480px) {
+  .driver main > section strong {
+    font-size: 1.125rem;
+  }
+  .driver dialog {
+    width: 100%;
+    max-width: none;
+    max-height: 95dvh;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  .driver dialog input[type="radio"] {
+    min-width: 18px;
+    min-height: 18px;
+  }
+  .driver .field {
+    max-width: 100%;
+  }
+}

@@ -1,0 +1,11 @@
+node_modules
+.next
+.env
+.env.*
+!.env.example
+.DS_Store
+.local/
+supabase/.temp/
+*.sql
+!supabase/migrations/*.sql
+*.dump
