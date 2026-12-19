@@ -1,16 +1,29 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { rows } from "@/lib/operations";
 import { categories, keys, cents, dailySummary, type Cost, type DatedTrip } from "./prorata";
 export { categories, keys } from "./prorata";
-export async function loadDays(month: string) {
+export async function loadDays(month: string, db: SupabaseClient) {
   const [costs, trips] = await Promise.all([
-    rows<Cost>("operational_costs", "id,cost_date,driver_id,cost_type,amount,profiles(full_name)", {
-      column: "cost_date",
-      month,
-    }),
-    rows<DatedTrip>("trips", "id,driver_id,trip_date,trip_number,shipping_cost,status,profiles(full_name)", {
-      column: "trip_date",
-      month,
-    }),
+    rows<Cost>(
+      "operational_costs",
+      "id,cost_date,driver_id,cost_type,amount,profiles(full_name)",
+      {
+        column: "cost_date",
+        month,
+      },
+      undefined,
+      db,
+    ),
+    rows<DatedTrip>(
+      "trips",
+      "id,driver_id,trip_date,trip_number,shipping_cost,status,profiles(full_name)",
+      {
+        column: "trip_date",
+        month,
+      },
+      undefined,
+      db,
+    ),
   ]);
   return dailySummary(costs, trips);
 }
@@ -23,18 +36,26 @@ type Invoice = {
   trips: { trip_number: string; delivery_orders: { sj_number: string; sj_date: string } | null };
 };
 type Payment = { amount_paid: number; payment_date: string; invoices: { invoice_number: string } };
-export async function loadReport(month: string) {
+export async function loadReport(month: string, db: SupabaseClient) {
   const [days, invoices, payments, orders] = await Promise.all([
-    loadDays(month),
+    loadDays(month, db),
     rows<Invoice>(
       "invoices",
       "id,invoice_number,invoice_date,total_amount,payment_status,trips(trip_number,delivery_orders(sj_number,sj_date))",
       { column: "invoice_date", month },
+      undefined,
+      db,
     ),
-    rows<Payment>("payments", "id,payment_date,amount_paid,invoices(invoice_number)", {
-      column: "payment_date",
-      month,
-    }),
+    rows<Payment>(
+      "payments",
+      "id,payment_date,amount_paid,invoices(invoice_number)",
+      {
+        column: "payment_date",
+        month,
+      },
+      undefined,
+      db,
+    ),
     rows<{
       sj_number: string;
       sj_date: string;
@@ -44,6 +65,8 @@ export async function loadReport(month: string) {
       "delivery_orders",
       "id,sj_number,sj_date,status,trips(trip_number,invoices(invoice_number,invoice_date))",
       { column: "sj_date", month },
+      undefined,
+      db,
     ),
   ]);
   const valid = invoices.filter((i) => i.payment_status !== "cancelled");

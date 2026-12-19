@@ -6,9 +6,9 @@ import { StatCard } from "@/components/stat-card";
 import { Feedback, Reload, useResource } from "@/components/operations";
 import { today, rupiah } from "@/lib/operations";
 import { pendingCount } from "@/features/approvals/master-requests";
-import { loadReport } from "@/features/costs/summary";
+import { readCosts } from "@/lib/report-client";
 async function home() {
-  const [summary, queue] = await Promise.all([loadReport(today().slice(0, 7)), pendingCount()]);
+  const [summary, queue] = await Promise.all([readCosts(today().slice(0, 7)), pendingCount()]);
   if (queue.error) throw queue.error;
   return { summary, count: queue.count ?? 0 };
 }
@@ -29,7 +29,12 @@ export function DashboardHome() {
       {data ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon="trip" label="Jumlah trip" value={String(data.summary.count)} hint="Tanpa trip batal" />
+            <StatCard
+              icon="trip"
+              label="Jumlah trip"
+              value={String(data.summary.count)}
+              hint="Tanpa trip batal"
+            />
             <StatCard
               label="Biaya operasional"
               value={rupiah(data.summary.cost)}

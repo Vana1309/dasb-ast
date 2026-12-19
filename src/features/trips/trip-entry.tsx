@@ -5,15 +5,14 @@ import { Check, ClipboardList, FileText, MapPin, Plus, Search, Trash2 } from "lu
 import { Feedback, Field, Input, Modal, Reload, Tag, useResource } from "@/components/operations";
 import { submitTrip, type DriverLine } from "@/app/driver/actions";
 import { loadActiveVehicles } from "@/features/driver/data";
-import { applicable, loadCatalog, type Item } from "@/features/master-data/catalog";
+import { loadDestinations, type Item } from "@/features/master-data/catalog";
 import { useItemPage } from "@/features/master-data/use-item-page";
 import { NumberFields, readNumbers } from "./shipment-numbers";
 import type { RequestKind } from "@/features/approvals/master-requests";
 import { RouteFields } from "./route-fields";
 import { customerStop, validRoute } from "./route-model";
 import { messageOf, numberID, today } from "@/lib/operations";
-import { PricingSummary } from "./pricing-summary";
-import { calculateShippingLine, calculateTripPricing } from "./shipping-calculation";
+import { PhotoInput } from "./trip-photos";
 
 type SelectedLine = { item: Item; quantity: number } | Extract<DriverLine, { manual_name: string }>;
 
@@ -154,7 +153,7 @@ export function TripEntry({
   done: (hasManual: boolean) => void;
   request: (kind: RequestKind) => void;
 }) {
-  const { data, error, loading, refresh } = useResource(loadCatalog, 30000);
+  const { data, error, loading, refresh } = useResource(loadDestinations, 30000);
   useEffect(() => {
     const reload = () => void refresh(true);
     window.addEventListener("focus", reload);
@@ -186,8 +185,6 @@ export function TripEntry({
   }, [vehicles]);
   const [day, setDay] = useState(today);
   const [route, setRoute] = useState(() => ({ origin: customerStop(), destination: customerStop() }));
-  const from = route.origin.cityId,
-    to = route.destination.cityId;
   const [lines, setLines] = useState<SelectedLine[]>([]);
   const [adding, setAdding] = useState(false);
   const [failure, setFailure] = useState("");
@@ -199,26 +196,6 @@ export function TripEntry({
         {loading ? "Memuat pilihan pengiriman…" : <Reload busy={loading} onClick={() => refresh()} />}
       </div>
     );
-  const rate = data.shipping_rates.find(
-    (r) => r.origin_city_id === from && r.destination_city_id === to && applicable(r, day),
-  );
-  const measured = lines.map((line) =>
-    "item" in line && rate
-      ? calculateShippingLine(
-          {
-            quantity: line.quantity,
-            weightKg: line.item.weight_kg,
-            lengthCm: line.item.length_cm,
-            widthCm: line.item.width_cm,
-            heightCm: line.item.height_cm,
-          },
-          rate.rate_per_kg,
-        )
-      : null,
-  );
-  const known = measured.filter((v) => v !== null);
-  const estimate =
-    rate && known.length ? calculateTripPricing(known, rate.rate_per_kg, rate.min_charge) : null;
   const manualCount = lines.filter((l) => "manual_name" in l).length;
   function add(line: SelectedLine) {
     const index = "item" in line ? lines.findIndex((l) => "item" in l && l.item.id === line.item.id) : -1;
@@ -238,8 +215,8 @@ export function TripEntry({
       setFailure("Lengkapi pengirim, penerima, dan kedua kota yang berbeda.");
       return;
     }
-    if (!lines.length || !rate) {
-      setFailure("Periksa muatan dan tarif rute sebelum menyimpan.");
+    if (!lines.length) {
+      setFailure("Tambahkan barang sebelum menyimpan.");
       return;
     }
     setSaving(true);
@@ -248,6 +225,7 @@ export function TripEntry({
       const result = await submitTrip({
         number: String(form.get("sj") ?? ""),
         numbers: readNumbers(form),
+        photo: form.get("photo"),
         day,
         vehicle: Number(form.get("vehicle")),
         route,
@@ -269,7 +247,7 @@ export function TripEntry({
             <div className="flex items-center justify-between gap-2">
               <h2 className="driver-heading">
                 <FileText />
-                Surat jalan baru
+                Trip baru
               </h2>
               <button
                 type="button"
@@ -283,6 +261,8 @@ export function TripEntry({
                 {loading ? "Memuat…" : "Muat ulang"}
               </button>
             </div>
+            <NumberFields customer={data.customers.find((c) => c.id === route.destination.customerId)} />
+            <PhotoInput />
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="Nomor surat jalan (SJ)"
@@ -332,7 +312,13 @@ export function TripEntry({
               <MapPin />
               Rute pengiriman
             </h2>
-            <RouteFields customers={data.customers} cities={data.cities} value={route} onChange={setRoute} />
+            <RouteFields
+              requestCustomer={() => request("customer")}
+              customers={data.customers}
+              cities={data.cities}
+              value={route}
+              onChange={setRoute}
+            />
             <div className="rounded-xl border border-dashed border-blue-200 p-3">
               <p className="text-xs text-slate-600">
                 Pilihan belum tersedia? Ajukan ke admin tanpa menghapus isian trip.
@@ -346,12 +332,6 @@ export function TripEntry({
                 </button>
               </div>
             </div>
-            <NumberFields customer={data.customers.find((c) => c.id === route.destination.customerId)} />
-            {!!from && !!to && from !== to && day && !rate && (
-              <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-                Tarif belum tersedia untuk rute dan tanggal ini. Hubungi admin.
-              </p>
-            )}
           </div>
           <div className="panel space-y-4 p-4 sm:p-6">
             <div className="flex items-center justify-between">
@@ -368,7 +348,7 @@ export function TripEntry({
             )}
             {lines.map((line, index) => {
               const item = "item" in line ? line.item : undefined;
-              const price = measured[index];
+
               return (
                 <div className="flex items-center gap-3 border-t pt-3" key={index}>
                   <div className="min-w-0 grow break-words text-sm">
@@ -378,10 +358,10 @@ export function TripEntry({
                     <div className="mt-1 text-xs text-slate-500">
                       {item ? item.item_code : "Manual · Perlu persetujuan"} · Qty {line.quantity}
                     </div>
-                    {price && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        Kotor {numberID(price.totalWeightKg)} kg · Berat volume{" "}
-                        {numberID(price.volumetricWeightKg, 6)} kg · {numberID(price.totalVolumeM3, 9)} m³
+                    {item && (
+                      <p className="text-xs text-slate-500">
+                        {numberID(item.weight_kg * line.quantity)} kg ·{" "}
+                        {numberID(item.volume_m3 * line.quantity, 9)} m³
                       </p>
                     )}
                   </div>
@@ -404,11 +384,10 @@ export function TripEntry({
               <Plus size={18} />
               Tambah barang
             </button>
-            {estimate && <PricingSummary price={estimate} estimate />}
+
             {manualCount > 0 && (
               <p className="text-xs leading-5 text-amber-800">
-                {manualCount} pengajuan manual belum masuk estimasi. Admin akan memverifikasi barang sebelum
-                menerbitkan SJ.
+                {manualCount} pengajuan manual perlu diperiksa admin sebelum trip dapat diselesaikan.
               </p>
             )}
           </div>
@@ -419,7 +398,7 @@ export function TripEntry({
             disabled={saving || !lines.length || !vehicles?.length || !!vehicleError}
           >
             <Check size={18} />
-            {saving ? "Menyimpan…" : "Simpan trip & surat jalan"}
+            {saving ? "Menyimpan…" : "Simpan trip"}
           </button>
         </fieldset>
       </form>

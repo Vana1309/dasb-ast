@@ -4,7 +4,7 @@ Next.js 16, React 19, TypeScript, Tailwind CSS dan Supabase Auth + PostgreSQL de
 
 ## Menjalankan aplikasi
 
-1. Ikuti [panduan migrasi, impor barang, dan uji penerimaan](DEPLOYMENT.md). Terapkan migrasi berurutan sampai `20261218145930_invoice_created_by.sql`. Jalankan penambahan role `management` secara terpisah.
+1. Ikuti [panduan migrasi, impor barang, dan uji penerimaan](DEPLOYMENT.md). Terapkan migrasi berurutan sampai `20261219000200_driver_proofs.sql`. Periksa [checklist keamanan dan rilis](SECURITY.md). Jalankan penambahan role `management` secara terpisah.
 2. Salin `.env.example` menjadi `.env.local` jika belum ada. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` dengan URL dan publishable key proyek yang sama.
 3. Isi `ASTA_BRI_ACCOUNT_NUMBER` hanya di server sebelum menggunakan invoice untuk penagihan. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci` kemudian `npm run dev`. Buka `http://localhost:3000/login`.
 4. Jalankan `npm test` untuk pengujian perhitungan, login berdasarkan peran, serta alur SQL di PostgreSQL lokal PGlite. Tes ini tidak mengakses data proyek Supabase.
@@ -13,10 +13,10 @@ Next.js 16, React 19, TypeScript, Tailwind CSS dan Supabase Auth + PostgreSQL de
 
 | Peran | Halaman | Kegiatan |
 | --- | --- | --- |
-| Driver | `/driver` | Pilih pengirim, penerima, kota dan barang, isi nomor pengiriman, ajukan barang manual, kota atau customer, simpan trip, unduh SJ milik sendiri, input biaya per hari. |
+| Driver | `/driver` | Pilih pengirim, penerima, kota dan barang, isi nomor pengiriman, ajukan barang manual, kota atau customer, simpan trip, unggah foto SJ dari klien, catat penerima dan foto bukti serah terima, input biaya per hari. |
 | Admin | `/approvals`, `/master-data` | Verifikasi pengajuan barang, kota dan customer, lengkapi ukuran, kelola barang, rumah sakit, kota, tarif, dan kendaraan. |
 | Direksi | `/management` | Executive Suite untuk `afin@asta-sinergy.com`. Baca ringkasan, audit prorata, simulasi BEP, ekspor CSV dan cetak laporan. |
-| Admin dan finance | `/`, `/trips`, `/costs` | Lihat ringkasan, rekonsiliasi, penerbitan invoice, unduhan PDF SJ dan invoice, pembayaran, laporan bulanan serta CSV. Penerbitan dan penyelesaian surat jalan dilakukan admin. |
+| Admin dan finance | `/`, `/trips`, `/costs` | Lihat ringkasan, rekonsiliasi, penerbitan invoice, pratinjau foto pengiriman, unduhan PDF invoice, pembayaran, laporan bulanan serta ekspor CSV dan XLSX. Admin memverifikasi data SJ klien dan driver menyelesaikan trip. |
 
 Akun operasional memakai domain `@asta-sinergy.com`. Jalankan `npm run setup:drivers` untuk menyiapkan Driver 1 sampai Driver 3. Driver mengisi SJ dan tanggal pengiriman fisik saat menyimpan trip. Barang manual langsung masuk ke antrean dan otomatis melengkapi muatan setelah disetujui. Untuk trip baru, PostgreSQL menghitung ongkir dari tarif rute dan nilai terbesar antara berat kotor dan berat volume (P × L × T dalam cm ÷ 5.000), sesuai jumlah barang. Minimum rute berlaku sekali atas jumlah berat dasar seluruh baris. Periksa [aturan tagihan dan cetak invoice](DEPLOYMENT.md#tarif-minimum-dan-cetak-invoice).
 
@@ -49,12 +49,12 @@ Log terminal `[login] supabase.auth.signInWithPassword` menunjukkan host dan res
   on conflict (id) do update set role = 'admin';
   ```
 - Aplikasi mendukung peran `admin`, `driver`, `finance`, dan `management`. Hak `management` berlaku khusus untuk profil aktif Afin yang sudah diverifikasi.
-- Profile dibuat otomatis saat user Auth baru didaftarkan, role default `driver`.
+- Profil wajib disiapkan secara eksplisit oleh operator tepercaya. Pendaftaran Auth saja tidak memberikan akses aplikasi.
 
 ## Catatan keamanan
 - Jangan pernah memasukkan `service_role` key ke browser atau `.env` dengan prefix `NEXT_PUBLIC_`.
 - RLS membatasi data sesuai sesi pengguna. Driver hanya dapat melihat trip miliknya. Manajemen mendapat hak baca lintas driver dan tidak memiliki hak menulis data operasional.
-- `submit_numbered_trip` dan `issue_numbered_shipment` menyimpan Delivery Number serta Cost Allocation Number di SJ dalam transaksi yang sama. [Lihat alur dan uji pengajuan](DEPLOYMENT.md#nomor-pengiriman-dan-pengajuan-master).
-- `submit_routed_trip` memvalidasi kedua customer dan kota. PostgreSQL menghitung tarif, berat volumetrik, dan ongkir. `issue_shipment` menyimpan rute saat penerbitan SJ dan menghitung ulang tarif bila kota berubah.
+- `register_driver_trip` mewajibkan Delivery Number dan Cost Allocation Number, sedangkan `complete_driver_trip` mencatat penerima dan bukti privat pada SJ. [Lihat alur dan uji pengajuan](DEPLOYMENT.md#nomor-pengiriman-dan-pengajuan-master).
+- Fungsi internal `submit_routed_trip` memvalidasi kedua customer dan kota. PostgreSQL menghitung tarif, berat volumetrik, dan ongkir. `issue_shipment` menyimpan rute saat verifikasi SJ klien dan menghitung ulang tarif bila kota berubah.
 - `issue_invoice` menyimpan NOTIF NO. dan Created by, lalu memakai `reconcile_shipment` untuk mencocokkan rute dengan SJ dan menerbitkan invoice untuk trip selesai. `shipment_document_with_numbers` membaca rincian sesuai izin sesi. Lihat [uji rute dan PDF](DEPLOYMENT.md#rute-pengiriman-dan-pdf).
 - UI ini merupakan fondasi operasional. Form create/edit dan alur persetujuan dapat diperluas sesuai SOP final.

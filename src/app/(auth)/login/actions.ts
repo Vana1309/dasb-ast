@@ -1,5 +1,7 @@
 "use server";
 
+import { createHash } from "node:crypto";
+import { allowedRequest } from "@/lib/request-limit";
 import { redirect } from "next/navigation";
 import { accessErrors, account, companyEmail, homeFor } from "@/lib/supabase/admin-access";
 import { createClient } from "@/lib/supabase/server";
@@ -11,7 +13,12 @@ export async function login(_previous: string, form: FormData): Promise<string> 
     return "Isi email dan kata sandi Anda.";
   }
 
-  if (!companyEmail(email.trim())) return accessErrors.domain;
+  if (email.length > 254 || !companyEmail(email.trim())) return accessErrors.domain;
+  if (
+    password.length > 1024 ||
+    !allowedRequest("login:" + createHash("sha256").update(email.trim().toLowerCase()).digest("hex"), 10)
+  )
+    return "Terlalu banyak percobaan. Tunggu satu menit dan coba lagi.";
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(),
@@ -19,12 +26,13 @@ export async function login(_previous: string, form: FormData): Promise<string> 
   });
   if (error) {
     // Log only the Auth response fields, never the submitted form or session.
-    console.error("[login] supabase.auth.signInWithPassword", JSON.stringify({
-      host: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname,
-      message: error.message,
-      status: error.status,
-      code: error.code,
-    }));
+    console.error(
+      "[login] supabase.auth.signInWithPassword",
+      JSON.stringify({
+        status: error.status,
+        code: error.code,
+      }),
+    );
     if (error.code === "invalid_credentials") {
       return "Email atau kata sandi tidak cocok. Periksa kembali data yang Anda masukkan.";
     }

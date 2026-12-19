@@ -1,12 +1,12 @@
 import { loadMasterRequests } from "@/features/approvals/master-requests";
-import { priceFields, type StoredPrice } from "@/features/trips/pricing-summary";
+import type { ProofInfo } from "@/features/trips/trip-photos";
 import type { ShipmentNumbers } from "@/features/trips/shipment-numbers";
 import { createClient } from "@/lib/supabase/client";
-import { rows, today } from "@/lib/operations";
+import { rows, today, rpc } from "@/lib/operations";
 import type { Vehicle } from "@/features/master-data/catalog";
 import { cents } from "@/features/costs/prorata";
 
-import { routeFields, type RoutedTrip } from "@/features/trips/route-model";
+import { type RoutedTrip } from "@/features/trips/route-model";
 export type DriverRequest = {
   id: number;
   trip_id: number | null;
@@ -18,22 +18,22 @@ export type DriverRequest = {
   submitted_at: string;
   pending_item_reviews: { notes: string | null }[];
 };
-export type DriverTrip = RoutedTrip &
-  StoredPrice & {
-    id: number;
-    trip_date: string;
-    trip_number: string;
-    status: string;
-    vehicles: { plate_number: string } | null;
-    delivery_orders: (ShipmentNumbers & { sj_number: string; sj_date: string; status: string }) | null;
-    trip_items: {
-      item_name_snapshot: string;
-      item_code_snapshot: string;
-      quantity: number;
-      total_weight_kg: number;
-      total_volume_m3: number;
-    }[];
-  };
+export type DriverTrip = RoutedTrip & {
+  id: number;
+  trip_date: string;
+  trip_number: string;
+  status: string;
+  vehicles: { plate_number: string } | null;
+  delivery_orders:
+    (ProofInfo & ShipmentNumbers & { sj_number: string; sj_date: string; status: string }) | null;
+  trip_items: {
+    item_name_snapshot: string;
+    item_code_snapshot: string;
+    quantity: number;
+    total_weight_kg: number;
+    total_volume_m3: number;
+  }[];
+};
 export const summaryLabels = ["Bensin / BBM", "Tol & Parkir", "Manpower / Makan"];
 
 export async function loadActiveVehicles() {
@@ -66,16 +66,7 @@ export async function expensesFor(id: string, day: string) {
 export async function loadDriver(id: string) {
   const day = today();
   const [trips, requests, costs, masterRequests] = await Promise.all([
-    rows<DriverTrip>(
-      "trips",
-      "id,trip_date,trip_number,status," +
-        priceFields +
-        "," +
-        routeFields +
-        ",vehicles(plate_number),delivery_orders(sj_number,sj_date,status,delivery_number,cost_allocation_number),trip_items(item_name_snapshot,item_code_snapshot,quantity,total_weight_kg,total_volume_m3)",
-      undefined,
-      { key: "driver_id", value: id },
-    ),
+    rpc("driver_trip_history", {}) as Promise<DriverTrip[]>,
     rows<DriverRequest>(
       "pending_items",
       "id,trip_id,raw_item_name,quantity,driver_notes,replaces_id,status,submitted_at,pending_item_reviews(notes)",

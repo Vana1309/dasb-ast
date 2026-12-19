@@ -87,7 +87,7 @@ test("Migrations, RLS and driver to invoice lifecycle on isolated PostgreSQL", a
     await db.exec(
       "create role authenticated;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb);create function auth.uid() returns uuid language sql stable as $$ select current_setting('test.uid',true)::uuid $$;",
     );
-    for (const f of fs.readdirSync("supabase/migrations").sort()) {
+    for (const f of fs.readdirSync("supabase/migrations").filter((name)=>name<"20261219").sort() /* pre-proof API upgrade fixture; final schema in security-workflow */) {
       const sql = fs.readFileSync("supabase/migrations/" + f, "utf8");
       await db.exec(sql);
       console.log("migration passed", f);
@@ -188,7 +188,7 @@ test("Vehicles: admin edits, active-only driver access, stale trip rejection and
     await db.exec(`create role authenticated; create schema auth;
       create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb);
       create function auth.uid() returns uuid language sql stable as $$ select current_setting('test.uid',true)::uuid $$;`);
-    for (const f of fs.readdirSync("supabase/migrations").sort())
+    for (const f of fs.readdirSync("supabase/migrations").filter((name)=>name<"20261219").sort() /* pre-proof API upgrade fixture; final schema in security-workflow */)
       await db.exec(fs.readFileSync("supabase/migrations/" + f, "utf8"));
     await db.exec(`
       grant usage on schema auth,public to authenticated;
@@ -270,7 +270,7 @@ test("Driver portal: isolated drivers, pending-only & mixed SJs, snapshot pricin
     await db.exec(
       "create role authenticated; create role anon; create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,email_confirmed_at timestamptz default now(),banned_until timestamptz,deleted_at timestamptz);create function auth.uid() returns uuid language sql stable as $$ select current_setting('test.uid',true)::uuid $$;",
     );
-    for (const f of fs.readdirSync("supabase/migrations").sort())
+    for (const f of fs.readdirSync("supabase/migrations").filter((name)=>name<"20261219").sort() /* pre-proof API upgrade fixture; final schema in security-workflow */)
       await db.exec(fs.readFileSync("supabase/migrations/" + f, "utf8"));
     await db.exec(`
    grant usage on schema auth,public to authenticated;

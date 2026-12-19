@@ -125,8 +125,8 @@ export function DriverPortal({ driverId, email, name }: { driverId: string; emai
               change("history");
               setNotice(
                 manual
-                  ? "Trip dan draf SJ tersimpan. Barang manual menunggu persetujuan admin."
-                  : "Trip dan draf SJ berhasil disimpan.",
+                  ? "Trip dan data SJ tersimpan. Barang manual menunggu persetujuan admin."
+                  : "Trip dan data SJ berhasil disimpan.",
               );
             }}
           />

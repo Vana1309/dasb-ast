@@ -1,14 +1,14 @@
 "use client";
 import { requestArea, requestLabel, type RequestKind } from "@/features/approvals/master-requests";
 import { cityPair, customerPair, tripRoute } from "@/features/trips/route-model";
-import { PricingSummary, storedPricing } from "@/features/trips/pricing-summary";
+import { PhotoInput, TripPhotos } from "@/features/trips/trip-photos";
 import { NumberSummary } from "@/features/trips/shipment-numbers";
-import { DocumentLinks } from "@/features/trips/document-links";
+
 import { useState } from "react";
 import { ChevronRight, ClipboardList, MapPin } from "lucide-react";
 import { Feedback, Field, Input, Modal, Tag } from "@/components/operations";
 import { dateID, numberID } from "@/lib/operations";
-import { retryItem } from "@/app/driver/actions";
+import { retryItem, finishTrip } from "@/app/driver/actions";
 import type { DriverData, DriverTrip, DriverRequest } from "./data";
 
 const tripStatus: Record<string, string> = {
@@ -59,8 +59,7 @@ function Shipment({
           {[s.name, s.address, s.phone].filter(Boolean).join(" · ") || "Tidak tercatat"}
         </p>
       ))}
-      <PricingSummary price={storedPricing(trip)} />
-      <DocumentLinks id={trip.id} sjStatus={sj?.status} />
+      <TripPhotos id={trip.id} order={sj} />
       <h3 className="font-bold">Barang terverifikasi</h3>
       {trip.trip_items.map((item, i) => (
         <div key={i} className="flex justify-between gap-3 border-b pb-3">
@@ -100,6 +99,7 @@ export function DriverHistory({
   manual: boolean;
   refresh: () => Promise<void>;
 }) {
+  const [finishing, setFinishing] = useState<DriverTrip>();
   const [chosen, setChosen] = useState<number>();
   const [retry, setRetry] = useState<DriverRequest>();
   const [success, setSuccess] = useState("");
@@ -234,6 +234,26 @@ export function DriverHistory({
         <ClipboardList />
         Riwayat trip saya
       </h2>
+      <Feedback success={success} />
+      {finishing && (
+        <Modal
+          title="Selesaikan trip"
+          submit="Tandai selesai"
+          onClose={() => setFinishing(undefined)}
+          onSave={async (form) => {
+            const result = await finishTrip(finishing.id, form);
+            if (result.error) throw new Error(result.error);
+            await refresh();
+            setSuccess("Serah terima tercatat. Trip selesai.");
+          }}
+        >
+          <p className="text-sm">
+            {finishing.delivery_orders?.sj_number} · {customerPair(finishing)}
+          </p>
+          <Input name="receiver" label="Nama penerima" required maxLength={120} />
+          <PhotoInput proof />
+        </Modal>
+      )}
       {!data.trips.length && <p className="panel p-5 text-sm">Trip pertama Anda akan muncul di sini.</p>}
       {data.trips.map((t) => (
         <article key={t.id} className="panel space-y-3 p-4 text-sm">
@@ -257,6 +277,23 @@ export function DriverHistory({
               <ChevronRight size={16} />
             </button>
           </div>
+          {t.delivery_orders &&
+            ["draft", "submitted", "approved", "on_delivery"].includes(t.status) &&
+            (!t.trip_items.length ||
+            data.requests.some(
+              (r) =>
+                r.trip_id === t.id &&
+                (r.status === "pending" ||
+                  (t.delivery_orders?.status === "draft" && r.status === "rejected" && !replaced.has(r.id))),
+            ) ? (
+              <p className="text-xs text-amber-800">
+                Periksa status pengajuan barang sebelum menyelesaikan trip.
+              </p>
+            ) : (
+              <button className="btn btn-primary w-full" onClick={() => setFinishing(t)}>
+                Tandai selesai
+              </button>
+            ))}
         </article>
       ))}
       {selected && <Shipment trip={selected} requests={data.requests} close={() => setChosen(undefined)} />}

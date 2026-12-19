@@ -1,12 +1,25 @@
+import { readFileSync } from "node:fs";
 import pdfmake from "pdfmake";
 import billTo from "./invoice-bill-to.json" with { type: "json" };
 import type { TripPricing } from "../trips/shipping-calculation";
 import roboto from "pdfmake/fonts/Roboto.js";
 import type { Content, TDocumentDefinitions, TableCell, CustomTableLayout } from "pdfmake/interfaces";
 
-pdfmake.setFonts(roboto);
+// Load traced font assets once, including in a serverless deployment without a writable filesystem.
+function readFont(path: unknown) {
+  if (typeof path !== "string" || !path.endsWith(".ttf")) throw new Error("Missing invoice font");
+  return readFileSync(path);
+}
+pdfmake.setFonts({
+  Roboto: {
+    normal: readFont(roboto.Roboto.normal),
+    bold: readFont(roboto.Roboto.bold),
+    italics: readFont(roboto.Roboto.italics),
+    bolditalics: readFont(roboto.Roboto.bolditalics),
+  },
+});
 pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy((path) => Object.values(roboto.Roboto).includes(path));
+pdfmake.setLocalAccessPolicy(() => false);
 
 type Party = { name: string; address: string | null; phone: string | null; cityName: string };
 type Cargo = {
@@ -74,7 +87,11 @@ const tableLayout: CustomTableLayout = {
   paddingTop: () => 6,
   paddingBottom: () => 6,
 };
-const clean = (text: string) => text.replace(/\S{22,}/gu, (w) => w.match(/.{1,18}/gu)?.join("\u200B") ?? w);
+const clean = (text?: string | null) =>
+  String(text ?? "")
+    .normalize("NFC")
+    .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ")
+    .replace(/\S{22,}/gu, (w) => w.match(/.{1,18}/gu)?.join("\u200B") ?? w);
 function party(p: Party, label: string): Content {
   return {
     stack: [

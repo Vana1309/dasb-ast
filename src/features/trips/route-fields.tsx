@@ -1,4 +1,5 @@
 "use client";
+import { CustomerSearch } from "./customer-search";
 import { Field, Input } from "@/components/operations";
 import { CityOptions } from "@/features/master-data/master-fields";
 import type { City, Customer } from "@/features/master-data/catalog";
@@ -9,6 +10,7 @@ export function RouteFields({
   cities,
   value,
   onChange,
+  requestCustomer,
   invoice = false,
   legacy = false,
 }: {
@@ -16,6 +18,7 @@ export function RouteFields({
   cities: City[];
   value: ShipmentRoute;
   onChange: (v: ShipmentRoute) => void;
+  requestCustomer?: () => void;
   invoice?: boolean;
   legacy?: boolean;
 }) {
@@ -32,36 +35,50 @@ export function RouteFields({
           const cityLabel = from ? "Kota asal" : "Kota tujuan";
           return (
             <div key={side} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <Field required label={from ? "Customer asal (Pengirim)" : "Customer tujuan (Penerima)"}>
-                <select
-                  name={side + "Customer"}
-                  className="field"
-                  required
-                  disabled={locked}
-                  value={stop.customerId || ""}
-                  onChange={(e) => {
-                    const customer = customers.find((c) => c.id === Number(e.target.value));
-                    const city = cities.find((c) => c.is_active && c.id === customer?.city_id);
-                    update(
-                      customerStop(
-                        customer,
-                        invoice ? stop.cityId : (city?.id ?? 0),
-                        invoice ? stop.cityName : city?.city_name,
-                      ),
-                    );
+              {requestCustomer ? (
+                <CustomerSearch
+                  selected={selected}
+                  request={requestCustomer}
+                  label={from ? "Customer asal (Pengirim)" : "Customer tujuan (Penerima)"}
+                  customers={customers}
+                  cities={cities}
+                  choose={(c) => {
+                    const city = cities.find((v) => v.is_active && v.id === c?.city_id);
+                    update(customerStop(c, city?.id ?? 0, city?.city_name));
                   }}
-                >
-                  <option value="">Pilih customer {from ? "asal" : "tujuan"}</option>
-                  {customers
-                    .filter((c) => c.is_active || c.id === stop.customerId)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {[c.customer_code, c.customer_name].filter(Boolean).join(" · ")}
-                        {c.is_active ? "" : " (nonaktif)"}
-                      </option>
-                    ))}
-                </select>
-              </Field>
+                />
+              ) : (
+                <Field required label={from ? "Customer asal (Pengirim)" : "Customer tujuan (Penerima)"}>
+                  <select
+                    name={side + "Customer"}
+                    className="field"
+                    required
+                    disabled={locked}
+                    value={stop.customerId || ""}
+                    onChange={(e) => {
+                      const customer = customers.find((c) => c.id === Number(e.target.value));
+                      const city = cities.find((c) => c.is_active && c.id === customer?.city_id);
+                      update(
+                        customerStop(
+                          customer,
+                          invoice ? stop.cityId : (city?.id ?? 0),
+                          invoice ? stop.cityName : city?.city_name,
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="">Pilih customer {from ? "asal" : "tujuan"}</option>
+                    {customers
+                      .filter((c) => c.is_active || c.id === stop.customerId)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {[c.customer_code, c.customer_name].filter(Boolean).join(" · ")}
+                          {c.is_active ? "" : " (nonaktif)"}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              )}
               <Field required label={cityLabel}>
                 <select
                   name={side + "City"}

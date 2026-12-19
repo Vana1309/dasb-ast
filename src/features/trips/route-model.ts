@@ -69,8 +69,11 @@ export function validRoute(r: ShipmentRoute) {
         s.cityId > 0 &&
         typeof s.name === "string" &&
         s.name.trim() &&
+        s.name.length <= 180 &&
         typeof s.address === "string" &&
-        typeof s.phone === "string",
+        s.address.length <= 500 &&
+        typeof s.phone === "string" &&
+        s.phone.length <= 50,
     ) && r.origin.cityId !== r.destination.cityId
   );
 }

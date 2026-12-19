@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Input } from "@/components/operations";
 import { textValue } from "@/lib/operations";
 import type { Customer } from "@/features/master-data/catalog";
@@ -23,6 +24,7 @@ export function NumberFields({
   customer?: Customer;
   originalId?: number;
 }) {
+  const [manual, setManual] = useState<string>();
   const saved = customer?.id === originalId ? order?.cost_allocation_number : null;
   return (
     <div className="space-y-2">
@@ -33,21 +35,22 @@ export function NumberFields({
           maxLength={100}
           autoComplete="off"
           defaultValue={order?.delivery_number ?? ""}
-          placeholder="Opsional"
+          required
+          pattern={".*\\S.*"}
         />
         <Input
-          key={customer?.id ?? 0}
           label="Cost Allocation Number"
           name="cost_allocation_number"
           maxLength={100}
           autoComplete="off"
-          defaultValue={saved ?? customer?.cost_allocation_number ?? ""}
-          placeholder="Opsional"
+          value={manual ?? saved ?? customer?.cost_allocation_number ?? ""}
+          onChange={(e) => setManual(e.target.value)}
+          required
+          pattern={".*\\S.*"}
         />
       </div>
       <p className="text-xs leading-5 text-slate-500">
-        Jika Delivery Number kosong, DO No. memakai nomor SJ. Nomor alokasi mengikuti customer tujuan dan
-        dapat diubah untuk pengiriman ini.
+        Nomor alokasi mengikuti customer tujuan bila tersedia dan bisa disesuaikan untuk trip ini.
       </p>
     </div>
   );

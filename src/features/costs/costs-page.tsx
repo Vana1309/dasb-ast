@@ -5,19 +5,12 @@ import { Feedback, Modal, Table, useResource, Reload } from "@/components/operat
 import { SectionHeading } from "@/components/section-heading";
 import { StatCard } from "@/components/stat-card";
 import { dateID, rupiah, today } from "@/lib/operations";
-import { loadReport, reportCsv, type Day, type Report } from "./summary";
+import type { Day } from "./summary";
+import { readCosts } from "@/lib/report-client";
 
-function exportReport(data: Report) {
-  const url = URL.createObjectURL(new Blob([reportCsv(data)], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "Rekap-Asta-" + data.month + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 export function CostsPage() {
   const [month, setMonth] = useState(() => today().slice(0, 7));
-  const { data, error, loading, refresh } = useResource(useCallback(() => loadReport(month), [month]));
+  const { data, error, loading, refresh } = useResource(useCallback(() => readCosts(month), [month]));
   const [detail, setDetail] = useState<Day>();
   return (
     <>
@@ -40,7 +33,9 @@ export function CostsPage() {
         </label>
         <button
           disabled={!data || data.month !== month || loading}
-          onClick={() => data && exportReport(data)}
+          onClick={() =>
+            data && window.location.assign("/api/reports/costs?month=" + encodeURIComponent(data.month))
+          }
           className="btn btn-primary"
         >
           <Download size={16} />

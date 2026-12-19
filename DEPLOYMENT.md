@@ -11,8 +11,9 @@
 7. Jalankan [perhitungan minimum per trip](supabase/migrations/20261218102940_route_minimum_pricing.sql).
 8. Jalankan [penambahan role management](supabase/migrations/20261218134715_management_role.sql) sebagai eksekusi SQL tersendiri. Tunggu sampai transaksi selesai agar nilai enum baru dapat digunakan.
 9. Jalankan [akses manajemen dan format invoice](supabase/migrations/20261218134720_management_access_invoice_format.sql). Langkah ini menyinkronkan profil Afin jika akun Auth sudah terverifikasi.
-10. Jalankan [nama pembuat invoice](supabase/migrations/20261218145930_invoice_created_by.sql) sebelum memperbarui aplikasi. Versi baru `issue_invoice` menerima `p_created_by` dan versi enam parameter tetap tersedia untuk aplikasi lama. Hak akses tetap mengikuti sesi admin atau finance.
-11. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci`, `npm test`, `npm run lint`, dan `npm run build` dengan konfigurasi proyek yang benar. Gunakan `npm start` untuk produksi atau `npm run dev` untuk pengembangan. Ulangi build bila URL atau kunci publik diganti.
+10. Jalankan [nama pembuat invoice](supabase/migrations/20261218145930_invoice_created_by.sql) sebelum memperbarui aplikasi. Versi baru `issue_invoice` menerima `p_created_by` dan membedakan nama cetak dari identitas sesi. Hak akses tetap mengikuti sesi admin atau finance.
+11. Terapkan [pembatasan akses dan audit](supabase/migrations/20261219000100_access_integrity.sql), lalu [foto privat dan penyelesaian trip](supabase/migrations/20261219000200_driver_proofs.sql). Pastikan Storage aktif dan RLS pada `storage.objects` sudah menyala. Jalankan dua migrasi ini saat pergantian versi aplikasi karena akses tulis tabel dan RPC lama akan ditutup. Periksa [audit serta checklist rilis](SECURITY.md) terlebih dahulu.
+12. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci`, `npm test`, `npm run lint`, dan `npm run build` dengan konfigurasi proyek yang benar. Gunakan `npm start` untuk produksi atau `npm run dev` untuk pengembangan. Ulangi build bila URL atau kunci publik diganti.
 
 ## Tarif minimum dan cetak invoice
 
@@ -20,16 +21,16 @@
 - Berat minimum adalah `min_charge / rate_per_kg`. Jika tarif per kg nol, batas kg dianggap nol dan minimum rupiah tetap berlaku. Minimum kosong dianggap nol. Trip tanpa muatan terverifikasi tetap nol sampai ada barang yang disetujui.
 - Terapkan batas hanya sekali per trip. Gunakan nominal terbesar antara biaya berat dasar dan minimum, tanpa membulatkan rasio kg sebelum perhitungan nominal. Selisih pembulatan kumulatif membagi biaya sampai sen dan berat sampai enam desimal agar jumlah detail sama dengan total. Berat fisik barang tetap.
 - PostgreSQL menyimpan `min_charge_snapshot`, `min_chargeable_kg`, `cargo_chargeable_kg`, dan `minimum_applied` di trip. `chargeable_weight_kg` dan `shipping_cost` menyimpan hasil akhir. Perubahan master tarif tidak mengubah harga yang sudah tersimpan. Perubahan kota saat penerbitan SJ menggunakan tarif aktif sesuai tanggal trip. Persetujuan barang manual menghitung ulang dari ukuran muatan dan tarif tersimpan.
-- Trip sebelum migrasi bertanda minimum tidak tercatat. Untuk koreksi, admin memilih **Trip, SJ & Invoice → Hitung ulang ongkir**, memeriksa harga lama dan estimasi baru, lalu **Terapkan tarif**. Ini mengganti tarif dengan tarif aktif sesuai tanggal trip dan ikut memperbarui cetak ulang SJ. Aksi ditolak untuk trip batal atau yang sudah memiliki invoice. Migrasi tidak menulis ulang tagihan atau nomor lama.
+- Trip sebelum migrasi bertanda minimum tidak tercatat. Untuk koreksi, admin memilih **Trip, SJ & Invoice → Hitung ulang ongkir**, memeriksa harga lama dan estimasi baru, lalu **Terapkan tarif**. Ini mengganti tarif dengan tarif aktif sesuai tanggal trip. Aksi ditolak untuk trip batal atau yang sudah memiliki invoice. Migrasi tidak menulis ulang tagihan atau nomor lama.
 - Invoice baru menggunakan `INV/ASI/<bulan Romawi>/<nomor urut>`. Aplikasi melanjutkan urutan database dengan minimal empat digit. Isi NOTIF NO. pada rekonsiliasi bila ada. Nomor disimpan di `invoices.notif_number`.
 - **Created by** dapat diisi satu baris sampai 100 karakter. Penerbitan menyimpan nama yang sudah dirapikan di `invoices.prepared_by` dalam transaksi yang sama. Jika kosong, nilainya `NULL`. Perubahan ini tidak menimpa data pembuat invoice lama.
-- **BILL TO** pada semua pratinjau dan unduhan, termasuk cetak ulang, memakai PT. GATEAWAY CONTAINER LINE dari [alamat penagihan](src/features/documents/invoice-bill-to.json). DETAIL OF CHARGES tetap menampilkan pengirim dan penerima barang. Nilai kosong untuk COST ALLOCATION NUMBER, NOTIF NO. dan Created by tidak dicetak dengan tanda pengganti. Catatan minimum tetap bisa dilihat di rekonsiliasi dan SJ.
+- **BILL TO** pada semua pratinjau dan unduhan, termasuk cetak ulang, memakai PT. GATEAWAY CONTAINER LINE dari [alamat penagihan](src/features/documents/invoice-bill-to.json). DETAIL OF CHARGES tetap menampilkan pengirim dan penerima barang. Nilai kosong untuk COST ALLOCATION NUMBER, NOTIF NO. dan Created by tidak dicetak dengan tanda pengganti. Catatan minimum tetap bisa dilihat di rekonsiliasi admin.
 - Untuk kertas perusahaan, pilih A4 potret, ukuran aktual 100%, tanpa opsi penyesuaian ukuran. Margin kosong atas 145 pt (sekitar 51 mm), bawah 52 pt (sekitar 18 mm). PDF tidak menggambar logo, stempel, meterai, tanda tangan, atau garis kop. Cetak uji pada kertas biasa lalu sejajarkan dengan kop fisik sebelum penagihan. Server produksi memerlukan `ASTA_BRI_ACCOUNT_NUMBER` yang sama dengan pengaturan server lokal.
 
 ### Uji minimum
 
 1. Buat tarif aktif Jakarta → Tangerang Rp45.000/kg dengan minimum Rp225.000. Gunakan barang 0,5 kg berdimensi 10 × 10 × 10 cm. Untuk satu unit periksa berat volume 0,2 kg, tagihan 5 kg dan Rp225.000 dengan indikator minimum. Untuk 10 unit tagihan tepat 5 kg tanpa indikator. Untuk 12 unit periksa 6 kg dan Rp270.000.
-2. Tambahkan dua barang kecil ke satu trip. Pastikan hanya ada satu minimum. Coba barang manual, setujui, kemudian cocokkan ringkasan, SJ, invoice, dan jumlah subtotal detail. Buka invoice dan periksa rute customer pada DETAIL OF CHARGES, angka kg di QUANTITY, tarif, nominal dan rekening.
+2. Tambahkan dua barang kecil ke satu trip. Pastikan hanya ada satu minimum. Coba barang manual, setujui, kemudian cocokkan ringkasan admin, invoice, dan jumlah subtotal detail. Buka invoice dan periksa rute customer pada DETAIL OF CHARGES, angka kg di QUANTITY, tarif, nominal dan rekening.
 3. Ubah minimum master dan pastikan invoice sebelumnya tetap. Coba tombol hitung ulang pada trip lama tanpa invoice. Coba juga rute dengan minimum nol.
 
 ## Executive Suite
@@ -54,10 +55,10 @@ Alternatif lewat Dashboard Supabase, pilih **Authentication → Users → Add us
 
 ## Nomor pengiriman dan pengajuan master
 
-- `delivery_orders.delivery_number` dan `delivery_orders.cost_allocation_number` adalah teks opsional, maksimum 100 karakter dalam satu baris. Spasi di tepi dihapus dan isian kosong disimpan sebagai NULL. Nilai lama tidak diisi secara massal. Angka nol di depan tetap tersimpan.
+- `delivery_orders.delivery_number` dan `delivery_orders.cost_allocation_number` wajib diisi untuk trip baru, masing-masing maksimum 100 karakter pada satu baris. Nilai lama dipertahankan. Angka nol di depan tetap tersimpan.
 - Di Master Data → Rumah Sakit / Customer, isi `customers.cost_allocation_number` untuk memberikan nilai awal bagi pengiriman ke customer tersebut. Nilai per SJ dapat diubah tanpa mengubah master. Cost Allocation Number adalah referensi pengiriman dan tidak memengaruhi pembagian biaya harian.
 - Pilih **Edit pengiriman** di `/trips` untuk memperbaiki kedua nomor. Perubahan admin ikut tampil pada unduhan berikutnya, termasuk invoice yang sudah diterbitkan. Dokumen yang sudah diunduh perlu diunduh ulang. Ongkir, tanggal DN, nomor SJ dan nomor invoice tetap.
-- `submit_numbered_trip` membuat draf dan `issue_numbered_shipment` menerbitkan SJ beserta nomor dalam satu transaksi. `edit_shipment_numbers` membatasi koreksi ke admin. `shipment_document_with_numbers` menggunakan RLS sesi pemanggil dan membaca data dari SJ terkait.
+- `register_driver_trip` mencatat SJ milik klien. `issue_numbered_shipment` dapat digunakan admin untuk verifikasi sebelum trip selesai. `complete_driver_trip` mencatat penerima, bukti, waktu dan UUID driver. `edit_shipment_numbers` membatasi koreksi ke admin. `shipment_document_with_numbers` menggunakan RLS sesi pemanggil dan membaca data dari SJ terkait.
 - `pending_master_requests` menampung kota dan customer. `master_request_reviews` menyimpan keputusan, admin, waktu dan catatan. RLS membatasi pembacaan kepada driver pemilik dan admin aktif. Pengguna aplikasi hanya boleh membaca langsung. Penulisan melalui `submit_master_request` dan `review_master_request` memeriksa peran dan menggunakan identitas sesi.
 - Pencocokan duplikat mengabaikan kapitalisasi, spasi tepi dan spasi berulang. Kunci kota terdiri dari nama dan provinsi. Kunci customer memakai nama. Nama yang sudah aktif atau masih menunggu tidak bisa diajukan lagi. Jika ditolak, driver dapat mengajukan ulang dengan data yang diperbaiki. Jika kota yang disetujui sudah ada dengan ejaan yang sama dalam keadaan nonaktif, kota itu diaktifkan kembali.
 - Untuk verifikasi migrasi, jalankan kueri berikut di SQL Editor. Semua hasil harus bernilai `true`.
@@ -79,8 +80,8 @@ select
 1. Masuk sebagai driver. Isi nomor SJ lalu klik **Ajukan kota** pada bagian Rute pengiriman. Isi nama dan provinsi. Coba ajukan nama yang sama dari driver lain. Sistem harus mencegah duplikasi tanpa memperlihatkan riwayat driver pertama.
 2. Di **Admin → Antrean Approval → Kota / daerah**, verifikasi kota. Dari tab **Pengajuan** driver, ajukan customer dengan memilih kota tadi. Tolak pengajuan itu dari **Master Data → Antrean Approval → Customer** dengan alasan. Periksa alasan di akun driver dan pastikan belum ada customer baru di master.
 3. Ajukan kembali customer, lalu setujui sambil mengisi nomor alokasi awal. Pilihan master dimuat ulang saat kembali ke **Trip baru**, saat jendela mendapat fokus, atau lewat **Muat ulang**. Untuk kota baru, buat tarif rute aktif sebelum menyimpan trip.
-4. Pilih customer tersebut sebagai tujuan, cek nomor alokasi otomatis, lalu ganti nilainya untuk satu pengiriman dan isi Delivery Number. Terbitkan SJ, periksa rekonsiliasi, selesaikan trip lalu buat invoice. Bandingkan nomor pada kedua PDF dengan SJ dan cek bahwa master customer tetap.
-5. Uji **Edit pengiriman** dengan nomor kosong. Pastikan DO No. kembali ke nomor SJ. Uji dokumen lama dan pastikan total tagihannya tidak berubah.
+4. Pilih customer tersebut sebagai tujuan, cek nomor alokasi otomatis, lalu ganti nilainya untuk satu pengiriman dan isi Delivery Number. Lampirkan foto SJ, selesaikan trip sebagai driver dengan foto serah terima lalu buat invoice sebagai admin. Bandingkan nomor pada PDF invoice dengan SJ dan cek bahwa master customer tetap.
+5. Uji **Edit pengiriman** dengan nomor kosong. Pastikan penyimpanan ditolak untuk trip baru. Uji dokumen lama dan pastikan total tagihannya tidak berubah.
 
 ## Rute pengiriman dan PDF
 
@@ -88,15 +89,15 @@ select
 - `trips.customer_id` tetap menunjuk penerima barang. `origin_customer_id` menunjuk pengirim. `route_snapshot` menyimpan nama, kontak, alamat dan kota kedua pihak khusus untuk trip tersebut. Saat SJ diterbitkan, data driver dan kendaraan ikut disimpan. Perubahan master berikutnya tidak mengubah rute yang sudah diterbitkan.
 - Untuk trip lama tanpa pengirim, sistem menandai data yang belum tercatat. Lengkapi pengirim saat menerbitkan SJ atau, jika SJ sudah selesai, saat membuat invoice. Kota dan penerima SJ yang sudah terbit dipertahankan. Migrasi tidak mengubah nominal tagihan lama.
 - `invoices` mendapat `reference_number`, `etd`, `eta`, dan `prepared_by`. DO No. memakai Delivery Number atau nomor SJ jika kosong, ETD awal mengikuti DN, ETA opsional, dan referensi awal memakai nomor trip. DATE adalah tanggal invoice. Total Package menjumlahkan qty, GWT menjumlahkan berat kotor dan CBM menjumlahkan volume muatan. Rincian tarif dan total berasal dari tagihan di database.
-- PDF A4 dihasilkan di server dengan sesi Supabase pengguna. `shipment_document_with_numbers` menerapkan RLS. Driver hanya bisa mengunduh SJ miliknya setelah terbit. Admin, finance, dan manajemen berizin dapat membaca invoice. Untuk mencetak, buka **Detail → Pratinjau**.
+- PDF A4 dihasilkan di server dengan sesi Supabase pengguna. `shipment_document_with_numbers` menerapkan RLS. Driver dapat melihat foto SJ miliknya di Detail trip. PDF SJ tidak diterbitkan. Admin, finance, dan manajemen berizin dapat membaca invoice. Untuk mencetak, buka **Detail → Pratinjau**.
 
 ### Uji dua customer dan cabang lintas kota
 
 1. Di Master Data buat pengirim di Bekasi dan penerima di Bandung, masukkan alamat, kontak, serta tarif aktif Bekasi → Bandung dan Bekasi → Cirebon dengan harga berbeda pada tanggal trip.
 2. Di **Driver → Trip baru**, pilih pengirim dan penerima. Periksa kota dan kontak otomatis. Tambahkan barang, kendaraan, nomor SJ unik dan DN. Simpan dan periksa kedua rute di riwayat.
-3. Di **Admin → Trip, SJ & Invoice → Terbitkan SJ**, pertahankan customer penerima, lalu ganti kota tujuan ke Cirebon dan alamat ke alamat cabang. Periksa tarif baru dan terbitkan. Pastikan ongkir mengikuti Bekasi → Cirebon serta master penerima tetap Bandung. Uji juga rute tanpa tarif dan pastikan SJ tetap draf.
-4. Unduh SJ dari daftar atau riwayat driver pemilik. Periksa DN, dua alamat, driver, kendaraan, qty, dan tanda tangan. Pastikan driver kedua tidak bisa mengakses tautan SJ yang sama.
-5. Klik **Selesaikan**, catat penerima, lalu **Buat invoice**. Pastikan rute mengikuti SJ, isi referensi serta ETD/ETA dan terbitkan. Unduh PDF invoice. Cocokkan BILL TO, tujuan Cirebon, DO No., tanggal invoice, tarif, total, dan rekening BRI. Bandingkan pratinjau serta hasil unduhan untuk satu invoice dengan nama pembuat dan satu invoice tanpa nama pembuat.
+3. Di **Admin → Trip, SJ & Invoice → Verifikasi SJ**, pertahankan customer penerima, lalu ganti kota tujuan ke Cirebon dan alamat ke alamat cabang. Periksa tarif baru dan simpan. Pastikan ongkir mengikuti Bekasi → Cirebon serta master penerima tetap Bandung. Uji juga rute tanpa tarif dan pastikan SJ tetap draf.
+4. Buka foto SJ dari Detail trip. Pastikan driver kedua tidak bisa melihat foto yang sama.
+5. Klik **Tandai selesai** di Riwayat driver, catat penerima dan foto bukti, lalu pilih **Buat invoice** di admin. Pastikan rute mengikuti SJ, isi referensi serta ETD/ETA dan terbitkan. Unduh PDF invoice. Cocokkan BILL TO, tujuan Cirebon, DO No., tanggal invoice, tarif, total, dan rekening BRI. Bandingkan pratinjau serta hasil unduhan untuk satu invoice dengan nama pembuat dan satu invoice tanpa nama pembuat.
 
 ## Mengelola dan menguji kendaraan
 
@@ -177,13 +178,13 @@ select
 1. Jalankan `npm run dev`. Buka `http://localhost:3000/login`, masukkan `driver1@asta-sinergy.com` dan kata sandi yang ditetapkan saat pembuatan. Pastikan halaman tujuan `/driver` memuat nama Driver 1, email, tanggal, dan ringkasan hari ini.
 2. Buka `/master-data`, `/approvals`, `/costs` dan `/trips`. Driver harus kembali ke `/driver`. Keluar sebelum berganti akun atau gunakan profil browser terpisah.
 3. Masukkan nomor SJ unik, tanggal DN, kendaraan aktif, rute bertarif, dan customer. Tambahkan dua barang, satu dari master dan satu manual. Buka **Riwayat → Detail**, lalu periksa **Pengajuan**. Coba masuk sebagai Driver 2 dan pastikan data Driver 1 tidak terlihat.
-4. Masuk sebagai admin, verifikasi pengajuan di `/approvals`. Buka `/trips` untuk memeriksa muatan dan menerbitkan SJ. Pengajuan yang ditolak dapat diperbaiki selama SJ masih draf.
+4. Masuk sebagai admin, verifikasi pengajuan di `/approvals`. Buka `/trips` untuk memeriksa muatan dan memverifikasi SJ. Pengajuan yang ditolak dapat diperbaiki selama SJ masih draf.
 
 ## Catatan skema dan akses
 
 - Perbaikan master barang memakai `items.weight_kg` dan dimensi dalam cm. Jangan tambahkan kolom `weight` atau kirim `volume_m3` pada insert/update. PostgreSQL menghitung volume sebagai hasil kali tiga sisi dibagi 1.000.000. Modul master dapat menggunakan skema awal apa adanya.
 - Migrasi kedua menambahkan validasi akun aktif berdomain perusahaan, perlindungan penulisan trip, kebijakan RLS, verifikasi barang, biaya harian, langkah pengiriman, dan batas pembayaran. Persetujuan menggunakan `approve_measured_item` dan penolakan menggunakan `review_pending_item`. Driver hanya melihat pengajuan, ulasan, trip, dan biaya miliknya. Finance dapat membaca profil driver untuk rekonsiliasi.
-- Migrasi ketiga menambahkan relasi pengajuan ke trip, catatan dan riwayat pengajuan ulang, serta catatan biaya harian. Server Action memeriksa akun dan peran, lalu memanggil RPC dengan sesi pengguna. `submit_routed_trip` memvalidasi rute dan secara internal memanggil `submit_driver_trip` yang mengambil UUID dari `auth.uid()`, menetapkan tanggal trip sama dengan DN, dan nomor trip dari nomor SJ dengan awalan `TR-`. Trip, rincian master, pengajuan manual, dan draf SJ disimpan dalam satu transaksi.
+- Migrasi ketiga menambahkan relasi pengajuan ke trip, catatan dan riwayat pengajuan ulang, serta catatan biaya harian. Server Action memeriksa akun dan peran, lalu memanggil RPC dengan sesi pengguna. `register_driver_trip` memanggil fungsi internal `submit_routed_trip` yang memvalidasi rute dan secara internal memanggil `submit_driver_trip` yang mengambil UUID dari `auth.uid()`, menetapkan tanggal trip sama dengan DN, dan nomor trip dari nomor SJ dengan awalan `TR-`. Trip, rincian master, pengajuan manual, dan draf SJ disimpan dalam satu transaksi.
 - Barang manual berada di `pending_items` sampai admin menyetujui. Saat diterima, trigger menambahkan `trip_items` dan `delivery_order_items`, serta memperbarui total menggunakan tarif dan faktor awal. Barang yang ditolak dikecualikan. SJ tidak dapat diterbitkan jika masih ada pengajuan menunggu atau belum ada barang terverifikasi.
 - RPC `save_driver_expenses` menyimpan BBM, tol dan parkir, serta tenaga kerja dan makan. Nilai gabungan baru masuk ke kategori `toll` dan `manpower`. Jika data lama memiliki komponen parkir dan makan, nilainya dipertahankan sampai batas total baru. Kategori lainnya tetap dihitung. Catatan harian disimpan di `day_note`, terpisah dari keterangan lama.
 - Form biaya menyimpan total per kategori, driver, dan tanggal. Menyimpan kembali memperbarui nilai. Jika data lama memiliki beberapa bukti dalam satu kategori pada hari yang sama, laporan menjumlahkannya, tetapi form menolak menimpa bukti tersebut. Tinjau data lama sebelum konsolidasi.
@@ -195,5 +196,5 @@ select
 
 - Simpan barang 5,25 kg berukuran 10 × 20 × 30 cm. Volume seharusnya 0,006 m³ dan berat volume 1,2 kg. Uji tambah, ubah, hapus tarif dan penolakan periode tumpang tindih.
 - Simpan trip dengan barang manual. Periksa tanda antrean admin dalam 30 detik, verifikasi ukuran, lalu pastikan barang otomatis muncul di **Detail** trip yang sama.
-- Terbitkan SJ, isi penerima, lalu terbitkan invoice. Uji pembayaran sebagian dan pelunasan. Pastikan tanggal DN tetap sama saat invoice terbit di bulan berbeda.
+- Verifikasi SJ, catat bukti penerimaan sebagai driver, lalu terbitkan invoice sebagai admin. Uji pembayaran sebagian dan pelunasan. Pastikan tanggal DN tetap sama saat invoice terbit di bulan berbeda.
 - Masukkan satu formulir biaya sehari untuk beberapa trip. Buka laporan, bandingkan jumlah alokasi dengan total biaya, ubah bulan, lalu unduh CSV.

@@ -56,7 +56,7 @@ test("SQL seed, stored measures, catalog search and old trip snapshots", async (
       create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb);
       create function auth.uid() returns uuid language sql stable as $$ select '${id}'::uuid $$;`);
     const value = async (sql) => Object.values((await db.query(sql)).rows[0])[0];
-    const migrations = readdirSync("supabase/migrations").sort();
+    const migrations = readdirSync("supabase/migrations").filter((name)=>name<"20261219").sort() /* pre-proof API upgrade fixture; final schema in security-workflow */;
     const apply = async (name) => db.exec(readFileSync("supabase/migrations/" + name, "utf8"));
     for (const f of migrations.slice(0, 3)) await apply(f);
     await db.exec(`insert into auth.users values ('${id}','test@asta-sinergy.com','{}');

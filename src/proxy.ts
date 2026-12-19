@@ -3,10 +3,32 @@ import { NextResponse, type NextRequest } from "next/server";
 import { account, allowed, homeFor } from "@/lib/supabase/admin-access";
 
 export async function proxy(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
+  const dev = process.env.NODE_ENV === "development";
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self' 'nonce-" + nonce + "' 'strict-dynamic'" + (dev ? " 'unsafe-eval'" : ""),
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' " + host + (dev ? " ws: wss:" : ""),
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+  request.headers.set("Content-Security-Policy", csp);
+  const next = () => {
+    const result = NextResponse.next({ request: { headers: request.headers } });
+    result.headers.set("Content-Security-Policy", csp);
+    result.headers.set("Cache-Control", "private, no-store");
+    return result;
+  };
   const isLogin = request.nextUrl.pathname === "/login";
-  if (isLogin && request.method === "POST") return NextResponse.next();
+  if (isLogin && request.method === "POST") return next();
 
-  let response = NextResponse.next({ request });
+  let response = next();
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -15,7 +37,7 @@ export async function proxy(request: NextRequest) {
         getAll: () => request.cookies.getAll(),
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
+          response = next();
           cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         },
       } satisfies CookieMethodsServer,
@@ -32,6 +54,8 @@ export async function proxy(request: NextRequest) {
     return next;
   }
 
+  // Every API handler validates its own session and permissions. Never redirect a file response to HTML.
+  if (request.nextUrl.pathname.startsWith("/api/")) return response;
   if (!user) return isLogin ? response : redirect("/login");
   const access = await account(supabase, user);
   if ("denied" in access) return isLogin ? response : redirect(`/login?reason=${access.denied}`);

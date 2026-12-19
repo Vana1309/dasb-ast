@@ -205,7 +205,7 @@ test("Database pricing lifecycle, historical invoices, approval, route changes, 
     await db.exec(`create role authenticated; create role anon;create schema auth;
  create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,email_confirmed_at timestamptz default now(),deleted_at timestamptz,banned_until timestamptz);
  create function auth.uid() returns uuid language sql stable as $$select current_setting('test.uid',true)::uuid$$;`);
-    const files = readdirSync("supabase/migrations").sort();
+    const files = readdirSync("supabase/migrations").filter((name)=>name<"20261219").sort() /* pre-proof API upgrade fixture; final schema in security-workflow */;
     const apply = (f) => db.exec(readFileSync("supabase/migrations/" + f, "utf8"));
     const next = files.findIndex((f) => f.endsWith("route_minimum_pricing.sql"));
     for (const f of files.slice(0, next)) await apply(f);

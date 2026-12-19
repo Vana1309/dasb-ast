@@ -40,19 +40,25 @@ export type RecordRow = Item | City | Customer | Rate | Vehicle;
 export type Catalog = { cities: City[]; customers: Customer[]; shipping_rates: Rate[]; vehicles: Vehicle[] };
 export type Tab = "items" | keyof Catalog;
 
-export async function loadCatalog() {
-  const [cities, customers, shipping_rates] = await Promise.all([
+export async function loadDestinations() {
+  const [cities, customers] = await Promise.all([
     rows<City>("cities", "id,city_name,province,postal_code,is_active"),
     rows<Customer>(
       "customers",
       "id,customer_name,customer_code,city_id,address,phone,cost_allocation_number,is_active",
     ),
+  ]);
+  cities.sort((a, b) => cityLabel(a).localeCompare(cityLabel(b), "id"));
+  return { cities, customers };
+}
+export async function loadCatalog() {
+  const [{ cities, customers }, shipping_rates] = await Promise.all([
+    loadDestinations(),
     rows<Rate>(
       "shipping_rates",
       "id,origin_city_id,destination_city_id,rate_per_kg,min_charge,effective_date,expired_date,is_active",
     ),
   ]);
-  cities.sort((a, b) => cityLabel(a).localeCompare(cityLabel(b), "id"));
   shipping_rates.sort((a, b) => b.effective_date.localeCompare(a.effective_date));
   return { cities, customers, shipping_rates };
 }

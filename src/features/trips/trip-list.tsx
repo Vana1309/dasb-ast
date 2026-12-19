@@ -19,7 +19,8 @@ import billTo from "@/features/documents/invoice-bill-to.json";
 import { ListChecks } from "lucide-react";
 import { SectionHeading } from "@/components/section-heading";
 import { Feedback, Input, Modal, Reload, SearchBox, Table, Tag, useResource } from "@/components/operations";
-import { createClient } from "@/lib/supabase/client";
+import { TripPhotos, type ProofInfo } from "./trip-photos";
+import { TripExport } from "./trip-export";
 import type { Role } from "@/lib/supabase/admin-access";
 import { dateID, numberID, numeric, rows, rpc, rupiah, textValue, today } from "@/lib/operations";
 
@@ -58,9 +59,21 @@ type Trip = RoutedTrip &
     profiles: { full_name: string } | null;
     vehicles: { plate_number: string } | null;
     trip_items: Line[];
-    pending_items: { status: string; raw_item_name: string; quantity: number }[];
+    pending_items: {
+      id: number;
+      replaces_id: number | null;
+      status: string;
+      raw_item_name: string;
+      quantity: number;
+    }[];
     delivery_orders:
-      | (ShipmentNumbers & { sj_number: string; sj_date: string; status: string; received_by: string | null })
+      | (ProofInfo &
+          ShipmentNumbers & {
+            sj_number: string;
+            sj_date: string;
+            status: string;
+            received_by: string | null;
+          })
       | null;
     invoices?: Invoice | null;
   };
@@ -82,8 +95,7 @@ const actions = {
   detail: "Detail trip",
   reprice: "Hitung ulang ongkir",
   numbers: "Edit data pengiriman",
-  issue: "Terbitkan surat jalan",
-  receive: "Konfirmasi penerimaan",
+  issue: "Verifikasi surat jalan klien",
   invoice: "Rekonsiliasi dan buat invoice",
   pay: "Catat pembayaran",
 };
@@ -98,7 +110,7 @@ const fields =
   priceFields +
   "," +
   routeFields +
-  ",profiles(full_name),vehicles(plate_number),delivery_orders(sj_number,sj_date,status,received_by,delivery_number,cost_allocation_number),trip_items(item_code_snapshot,item_name_snapshot,quantity,total_volume_m3,total_weight_kg,volumetric_weight_kg,chargeable_weight_kg,shipping_cost)";
+  ",profiles(full_name),vehicles(plate_number),delivery_orders(sj_number,sj_date,status,received_by,received_at,sj_photo_path,handover_photo_path,delivery_number,cost_allocation_number),trip_items(item_code_snapshot,item_name_snapshot,quantity,total_volume_m3,total_weight_kg,volumetric_weight_kg,chargeable_weight_kg,shipping_cost)";
 const invoiceFields =
   ",invoices(id,invoice_number,invoice_date,reference_number,notif_number,etd,eta,prepared_by,total_amount,payment_status,payments(amount_paid,payment_date,payment_method))";
 function BillTo() {
@@ -127,7 +139,7 @@ function Details({ trip: t, showRoute = true }: { trip: Trip; showRoute?: boolea
           Trip · {dateID(t.trip_date)} · {cityPair(t)}
         </p>
         <p>Surat jalan · {order ? order.sj_number + " · DN " + dateID(order.sj_date) : "Belum terbit"}</p>
-        <p>Penerima · {order?.received_by || "—"}</p>
+        <TripPhotos id={t.id} order={order} />
         <NumberSummary order={order} />
         <p>DO No. · {order?.delivery_number || order?.sj_number || "—"}</p>
         {invoice && (
@@ -167,7 +179,7 @@ function Details({ trip: t, showRoute = true }: { trip: Trip; showRoute?: boolea
           </dl>
         </div>
       )}
-      <DocumentLinks id={t.id} sjStatus={order?.status} invoiceStatus={invoice?.payment_status} preview />
+      <DocumentLinks id={t.id} invoiceStatus={invoice?.payment_status} preview />
       <Table
         head={[
           "Kode / nama barang",
@@ -220,7 +232,7 @@ export function TripList({ role }: { role: Role }) {
   const load = useCallback(async () => {
     const list = await rows<Trip>(
       "trips",
-      fields + ",pending_items(status,raw_item_name,quantity)" + (driver ? "" : invoiceFields),
+      fields + ",pending_items(id,replaces_id,status,raw_item_name,quantity)" + (driver ? "" : invoiceFields),
     );
     return list.sort((a, b) => b.trip_date.localeCompare(a.trip_date));
   }, [driver]);
@@ -290,8 +302,6 @@ export function TripList({ role }: { role: Role }) {
       });
     if (action === "numbers")
       await rpc("edit_shipment_numbers", { p_trip_id: t.id, p_numbers: readNumbers(form) });
-    if (action === "receive")
-      await rpc("delivery_step", { p_trip_id: t.id, p_receiver: textValue(form, "receiver") });
     if (action === "invoice")
       await rpc("issue_invoice", {
         p_created_by: textValue(form, "created_by", false) || null,
@@ -303,25 +313,20 @@ export function TripList({ role }: { role: Role }) {
         p_eta: textValue(form, "eta", false) || null,
       });
     if (action === "pay" && t.invoices) {
-      const { error } = await createClient()
-        .from("payments")
-        .insert({
-          invoice_id: t.invoices.id,
-          payment_date: textValue(form, "date"),
-          amount_paid: numeric(form, "amount", 0.01),
-          payment_method: textValue(form, "method"),
-          reference_number: textValue(form, "reference", false) || null,
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
+      await rpc("record_payment", {
+        invoice_id: t.invoices.id,
+        payment_date: textValue(form, "date"),
+        amount_paid: numeric(form, "amount", 0.01),
+        payment_method: textValue(form, "method"),
+        reference_number: textValue(form, "reference", false) || null,
+      });
     }
     setSuccess(
       {
-        issue: "Surat jalan dan rincian diterbitkan.",
+        issue: "Data surat jalan klien terverifikasi.",
         numbers: "Nomor pengiriman diperbarui.",
         reprice: "Ongkir diperbarui dengan tarif yang berlaku untuk tanggal trip.",
-        receive: "Trip selesai.",
+
         invoice: "Invoice dan rincian diterbitkan.",
         pay: "Pembayaran tersimpan.",
         detail: "",
@@ -367,7 +372,12 @@ export function TripList({ role }: { role: Role }) {
             ? "Lihat rincian muatan dan status pengiriman."
             : "Bandingkan tanggal pengiriman fisik dan tanggal tagihan sebelum rekonsiliasi."
         }
-        action={<Reload busy={loading} onClick={() => refresh()} />}
+        action={
+          <div className="flex flex-wrap gap-2">
+            {!driver && <TripExport customers={catalog.data?.customers ?? []} />}
+            <Reload busy={loading} onClick={() => refresh()} />
+          </div>
+        }
       />
       <Feedback error={error} success={success} />
       <section className="panel trip-overview overflow-hidden">
@@ -405,7 +415,11 @@ export function TripList({ role }: { role: Role }) {
           {list?.map((trip) => {
             const order = trip.delivery_orders,
               invoice = trip.invoices;
-            const waiting = trip.pending_items.filter((p) => p.status === "pending");
+            const waiting = trip.pending_items.filter(
+              (p) =>
+                p.status === "pending" ||
+                (p.status === "rejected" && !trip.pending_items.some((next) => next.replaces_id === p.id)),
+            );
             return (
               <tr key={trip.id}>
                 <td className="trip-route" data-label="Trip & rute">
@@ -430,7 +444,10 @@ export function TripList({ role }: { role: Role }) {
                         {order.status === "draft" ? " · Draf" : ""}
                       </small>
                       <NumberSummary order={order} />
-                      <DocumentLinks id={trip.id} sjStatus={order.status} />
+                      <small>
+                        {order.sj_photo_path ? "Foto SJ tersedia" : "Tanpa foto SJ"}
+                        {order.handover_photo_path ? " · Bukti tersedia" : ""}
+                      </small>
                     </>
                   ) : (
                     "—"
@@ -454,7 +471,7 @@ export function TripList({ role }: { role: Role }) {
                 )}
                 <td className="trip-status">
                   <Tag tone={trip.status === "completed" ? "green" : "blue"}>{statuses[trip.status]}</Tag>
-                  {waiting.length > 0 && <small>{waiting.length} menunggu approval</small>}
+                  {waiting.length > 0 && <small>{waiting.length} perlu verifikasi / perbaikan</small>}
                 </td>
                 <td className="trip-actions sticky right-0 bg-white">
                   <div className="flex flex-wrap gap-2 sm:flex-col sm:gap-1">
@@ -473,10 +490,7 @@ export function TripList({ role }: { role: Role }) {
                       ["draft", "submitted", "approved"].includes(trip.status) &&
                       !waiting.length &&
                       trip.trip_items.length > 0 &&
-                      button(trip, "issue", order ? "Terbitkan SJ" : "Buat SJ")}
-                    {role === "admin" &&
-                      trip.status === "on_delivery" &&
-                      button(trip, "receive", "Selesaikan")}
+                      button(trip, "issue", order ? "Verifikasi SJ" : "Catat SJ klien")}
                     {!driver &&
                       !invoice &&
                       trip.status === "completed" &&
@@ -535,8 +549,8 @@ export function TripList({ role }: { role: Role }) {
               <p className="text-sm">Ongkir tersimpan</p>
               <PricingSummary price={storedPricing(t)} />
               <p className="text-sm">
-                Tarif aktif untuk tanggal trip {dateID(t.trip_date)} akan menggantikan tarif tersimpan. SJ
-                yang diunduh ulang akan mengikuti hasil ini.
+                Tarif aktif untuk tanggal trip {dateID(t.trip_date)} akan menggantikan tarif tersimpan.
+                Periksa kembali hasilnya sebelum menerbitkan invoice.
               </p>
             </>
           )}
@@ -557,8 +571,8 @@ export function TripList({ role }: { role: Role }) {
               <p className="text-sm">Surat jalan · {t.delivery_orders?.sj_number}</p>
               {t.invoices && (
                 <p className="notice bg-amber-50 text-amber-900">
-                  Invoice {t.invoices.invoice_number} sudah terbit. Perubahan akan tampil pada unduhan SJ dan
-                  invoice berikutnya.
+                  Invoice {t.invoices.invoice_number} sudah terbit. Perubahan akan tampil pada unduhan invoice
+                  berikutnya.
                 </p>
               )}
             </>
@@ -634,7 +648,7 @@ export function TripList({ role }: { role: Role }) {
               />
             </>
           )}
-          {dialog.action === "receive" && <Input label="Nama penerima" name="receiver" required />}
+
           {dialog.action === "pay" && t.invoices && (
             <>
               <p className="text-sm">Sisa tagihan {rupiah(balance(t.invoices))}</p>

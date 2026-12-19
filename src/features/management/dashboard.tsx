@@ -20,11 +20,11 @@ import { PortalBrand } from "@/components/portal-brand";
 import { SignOut } from "@/components/app-shell";
 import { useResource, Feedback, Modal, Reload, SearchBox, Tag, Table } from "@/components/operations";
 import { dateID, numberID, rupiah, today } from "@/lib/operations";
+import { TripPhotos } from "@/features/trips/trip-photos";
 import { DocumentLinks } from "@/features/trips/document-links";
 import { PricingSummary, storedPricing } from "@/features/trips/pricing-summary";
-import { loadExecutiveMonth } from "./data";
+import { readExecutive } from "@/lib/report-client";
 import {
-  auditCsv,
   breakEven,
   dateWindows,
   executiveReport,
@@ -36,9 +36,15 @@ import {
 
 const pct = (n: number | null) => (n == null ? "—" : numberID(n, 1) + "%");
 const signed = (n: number) => (n < 0 ? "text-rose-700" : "text-emerald-700");
-function exportAudit(report: ExecutiveReport, rows: AuditRow[]) {
+async function exportAudit(report: ExecutiveReport, filters: object) {
+  const res = await fetch("/api/reports/audit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(filters),
+  });
+  if (!res.ok || res.redirected) throw new Error("Laporan belum dapat diunduh.");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([auditCsv(rows)], { type: "text/csv;charset=utf-8" }));
+  a.href = URL.createObjectURL(await res.blob());
   a.download = "Audit-Asta-" + report.range.from + "_" + report.range.until + ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
@@ -344,9 +350,10 @@ function TripDetail({ row: r, close }: { row: AuditRow; close: () => void }) {
         <p>
           SJ {t.delivery_orders?.sj_number || "—"} · Invoice {r.invoice?.invoice_number || "—"}
         </p>
+        <TripPhotos id={t.id} order={t.delivery_orders} />
         <DocumentLinks
           id={t.id}
-          sjStatus={t.delivery_orders?.status}
+
           invoiceStatus={r.invoice?.payment_status}
           preview
         />
@@ -396,15 +403,14 @@ const names = Array.from({ length: 12 }, (_, i) =>
   new Date(2026, i, 1).toLocaleString("id-ID", { month: "long" }),
 );
 export function ExecutiveDashboard({ email }: { email: string }) {
+  const [exportError, setExportError] = useState("");
   const [month, setMonth] = useState(() => today().slice(0, 7));
   const [period, setPeriod] = useState<Period>("Bulanan");
   const [slot, setSlot] = useState(0);
   const [driver, setDriver] = useState("");
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<number>();
-  const { data, loading, error, refresh } = useResource(
-    useCallback(() => loadExecutiveMonth(month), [month]),
-  );
+  const { data, loading, error, refresh } = useResource(useCallback(() => readExecutive(month), [month]));
   const report = useMemo(
     () => (data?.month === month ? executiveReport(data.trips, data.days, month, period, slot) : null),
     [data, month, period, slot],
@@ -496,7 +502,15 @@ export function ExecutiveDashboard({ email }: { email: string }) {
               <button
                 className="btn btn-primary"
                 disabled={!report || !filtered.length}
-                onClick={() => report && exportAudit(report, filtered)}
+                onClick={async () => {
+                  if (!report) return;
+                  setExportError("");
+                  try {
+                    await exportAudit(report, { month, period, slot, driver, query });
+                  } catch {
+                    setExportError("Unduhan gagal. Silakan coba kembali.");
+                  }
+                }}
               >
                 <Download size={15} />
                 Export Excel (CSV)
@@ -514,7 +528,7 @@ export function ExecutiveDashboard({ email }: { email: string }) {
         </div>
       </header>
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 lg:px-8">
-        <Feedback error={error} />
+        <Feedback error={error || exportError} />
         {loading && !report && <p role="status">Memuat laporan manajemen…</p>}
         {!report && error && <Reload busy={loading} onClick={() => refresh()} />}
         {report && (

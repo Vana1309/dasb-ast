@@ -17,7 +17,10 @@ const destination = {
 export const homeFor = (role: Role) => destination[role];
 export const companyEmail = (email?: string) => /^[^@\s]+@asta-sinergy\.com$/i.test(email ?? "");
 export function allowed(role: Role, path: string) {
-  if (/^\/api\/documents\/sj\/[1-9]\d*$/.test(path)) return true;
+  if (/^\/api\/photos\/[1-9]\d*\/(sj|handover)$/.test(path)) return true;
+  if (path === "/api/reports/audit") return role === "management";
+  if (path === "/api/reports/trips" || path === "/api/reports/costs")
+    return role === "admin" || role === "finance";
   if (/^\/api\/documents\/invoice\/[1-9]\d*$/.test(path)) return role !== "driver";
   if (role === "management") return path === "/management";
   if (role === "driver") return path === "/driver";
@@ -39,7 +42,7 @@ export async function account(
     .eq("id", user.id)
     .maybeSingle();
   if (error) {
-    console.error("[login] public.profiles", { status, code: error.code, message: error.message });
+    console.error("[login] public.profiles", { status, code: error.code });
     return { denied: "unavailable" };
   }
   if (!data) return { denied: "profile" };
@@ -47,7 +50,7 @@ export async function account(
   if (!["admin", "finance", "driver", "management"].includes(data.role)) return { denied: "role" };
   const isExecutive = user.email?.toLowerCase() === "afin@asta-sinergy.com";
   if (data.role === "management" && (!isExecutive || !user.email_confirmed_at)) return { denied: "role" };
-  // Auth creates a driver profile by default. Wait for explicit provisioning before entering a portal.
+  // Only explicitly provisioned management profiles can enter this portal.
   if (isExecutive && data.role !== "management") return { denied: "management" };
   return { role: data.role, fullName: data.full_name?.trim() || "" };
 }

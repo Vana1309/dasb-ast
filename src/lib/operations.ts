@@ -29,14 +29,16 @@ export function messageOf(error: unknown) {
     case "PGRST116":
       return "Data tidak ditemukan atau sudah berubah. Muat ulang daftar.";
     case "PGRST202":
-      return "Fungsi belum tersedia di Supabase. Jalankan migrasi operasional terlebih dahulu.";
+
     case "PGRST204":
     case "42703":
-      return "Kolom tidak sesuai dengan skema Supabase. Periksa migrasi dan cache skema.";
+      return "Layanan belum tersedia. Hubungi pengelola aplikasi.";
   }
   return message?.includes("fetch")
     ? "Koneksi terputus. Periksa jaringan dan muat ulang."
-    : message || "Data tidak dapat diproses.";
+    : error instanceof Error && !code && !(error instanceof TypeError)
+      ? error.message
+      : "Data tidak dapat diproses. Periksa isian atau muat ulang.";
 }
 
 // Read every page in a stable order, including projects with a low PostgREST row limit.
@@ -46,8 +48,8 @@ export async function rows<T>(
   period?: { column: string; month: string },
   filter?:
     { key: "driver_id" | "submitted_by" | "status"; value: string } | { key: "is_active"; value: boolean },
+  db = createClient(),
 ): Promise<T[]> {
-  const db = createClient();
   const result: T[] = [];
   for (;;) {
     let query = db.from(table).select(fields, { count: "exact" }).order("id", { ascending: false });

@@ -13,18 +13,20 @@
     "admin:check": "node --env-file=.env.local scripts/check-admin.mjs",
     "admin:reset-password": "node --env-file=.env.local scripts/check-admin.mjs --reset-password",
     "lint": "eslint src scripts tests",
-    "test": "node --experimental-strip-types --test tests/operations.test.mjs tests/items.test.mjs tests/shipments.test.mjs tests/pricing-management.test.mjs"
+    "test": "node --experimental-strip-types --test tests/operations.test.mjs tests/items.test.mjs tests/shipments.test.mjs tests/pricing-management.test.mjs tests/security-workflow.test.mjs tests/operational-files.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.120.1",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.468.0",
     "next": "^16.5.3",
     "pdfmake": "0.3.16",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "recharts": "^2.15.1"
+    "recharts": "^2.15.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -36,7 +38,6 @@
     "autoprefixer": "^10.4.20",
     "eslint": "^9.19.0",
     "eslint-config-next": "^15.2.0",
-    "fflate": "^0.8.4",
     "pdfjs-dist": "6.5.438",
     "postcss": "^8.5.3",
     "saxes": "^6.0.0",
