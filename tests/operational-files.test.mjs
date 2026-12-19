@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import sharp from "sharp";
 import { unzipSync, strFromU8 } from "fflate";
 import { SaxesParser } from "saxes";
@@ -7,6 +9,37 @@ import { normalizePhoto } from "../src/lib/shipment-photo.ts";
 import { allowedRequest } from "../src/lib/request-limit.ts";
 import { columns, csvFile, excelFile, reportFilter } from "../src/features/trips/report-file.ts";
 import { allowed } from "../src/lib/supabase/admin-access.ts";
+import { readInvoiceDownload } from "../src/features/documents/invoice-file.ts";
+
+test(
+  "Vercel excludes database files but keeps every tracked application module",
+  { skip: !existsSync(".git") },
+  () => {
+    const excluded = execFileSync(
+      "git",
+      ["ls-files", "--cached", "--ignored", "--exclude-from=.vercelignore", "--", "src", "supabase"],
+      { encoding: "utf8" },
+    ).split(/\r?\n/);
+    assert.ok(excluded.some((path) => path.startsWith("supabase/migrations/")));
+    assert.deepEqual(
+      excluded.filter((path) => path.startsWith("src/")),
+      [],
+    );
+  },
+);
+
+test("Invoice download rejects errors, login pages and truncated files before saving", async () => {
+  const headers = { "Content-Type": "application/pdf" };
+  for (const response of [
+    new Response("Session expired", { status: 401 }),
+    new Response("<html>Login</html>", { headers: { "Content-Type": "text/html" } }),
+    new Response("Unavailable", { status: 503, headers }),
+    new Response("not a pdf", { headers }),
+    new Response("%PDF-1.7\npartial", { headers }),
+  ]) {
+    assert.equal(await readInvoiceDownload(response, 6), null);
+  }
+});
 
 test("JPEG, PNG and WebP become metadata-free JPEG. Reject fake, wrong type and oversized uploads", async () => {
   const image = sharp({ create: { width: 30, height: 20, channels: 3, background: "white" } });

@@ -1,21 +1,23 @@
-import { readFileSync } from "node:fs";
 import pdfmake from "pdfmake";
 import billTo from "./invoice-bill-to.json" with { type: "json" };
 import type { TripPricing } from "../trips/shipping-calculation";
-import roboto from "pdfmake/fonts/Roboto.js";
+import fonts from "pdfmake/build/vfs_fonts.js";
 import type { Content, TDocumentDefinitions, TableCell, CustomTableLayout } from "pdfmake/interfaces";
 
-// Load traced font assets once, including in a serverless deployment without a writable filesystem.
-function readFont(path: unknown) {
-  if (typeof path !== "string" || !path.endsWith(".ttf")) throw new Error("Missing invoice font");
-  return readFileSync(path);
+// The same four Roboto files are bundled in pdfmake's virtual filesystem.
+// Serverless deployments do not need to resolve font paths on disk.
+function roboto(variant: string) {
+  const encoded = fonts[`Roboto-${variant}.ttf`];
+  if (typeof encoded !== "string" || !encoded) throw new Error("Missing invoice font");
+  return Buffer.from(encoded, "base64");
 }
+
 pdfmake.setFonts({
   Roboto: {
-    normal: readFont(roboto.Roboto.normal),
-    bold: readFont(roboto.Roboto.bold),
-    italics: readFont(roboto.Roboto.italics),
-    bolditalics: readFont(roboto.Roboto.bolditalics),
+    normal: roboto("Regular"),
+    bold: roboto("Medium"),
+    italics: roboto("Italic"),
+    bolditalics: roboto("MediumItalic"),
   },
 });
 pdfmake.setUrlAccessPolicy(() => false);

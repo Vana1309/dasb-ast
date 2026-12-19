@@ -5,7 +5,8 @@
 .git/
 node_modules/
 .next/
-supabase/
+# Only the database directory at the repository root. Keep src/lib/supabase/.
+/supabase/
 scripts/
 tests/
 uploads/

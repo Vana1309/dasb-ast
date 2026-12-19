@@ -1,4 +1,5 @@
 import { sessionFor, problem, privateHeaders } from "@/lib/supabase/api-access";
+import { isInvoicePdf } from "@/features/documents/invoice-file";
 import type { ShipmentDocument } from "@/features/documents/render";
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -39,12 +40,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
         timer = setTimeout(() => reject(new Error("Timeout")), 25000);
       }),
     ]);
+    if (!isInvoicePdf(file)) {
+      console.error("[invoice] invalid PDF output");
+      return problem(503, "PDF belum lengkap. Silakan coba kembali.");
+    }
     const name = doc.invoice.number.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 96);
     const mode = new URL(request.url).searchParams.get("preview") === "1" ? "inline" : "attachment";
     return new Response(new Uint8Array(file), {
       headers: {
         ...privateHeaders,
         "Content-Type": "application/pdf",
+        "Content-Length": String(file.byteLength),
         "Content-Disposition": mode + '; filename="' + name + '.pdf"',
       },
     });

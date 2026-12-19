@@ -6,6 +6,7 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { renderDocument } from "../src/features/documents/render.ts";
+import { readInvoiceDownload } from "../src/features/documents/invoice-file.ts";
 import { customerStop, validRoute } from "../src/features/trips/route-model.ts";
 import { allowed } from "../src/lib/supabase/admin-access.ts";
 
@@ -319,6 +320,17 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
       invoice,
       ...(blank ? { notification: "  ", costAllocationNumber: null } : {}),
     }, "0000000000");
+    if (invoice) {
+      const download = await readInvoiceDownload(new Response(pdf, {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="INV-ASI-XII-006.pdf"',
+        },
+      }), 6);
+      assert.equal(download.filename, "INV-ASI-XII-006.pdf");
+      assert.equal(download.blob.type, "application/pdf");
+      assert.equal(download.blob.size, pdf.byteLength);
+    }
     const task = getDocument({ data: new Uint8Array(pdf) });
     const file = await task.promise;
     try {
