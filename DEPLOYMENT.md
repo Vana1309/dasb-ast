@@ -14,7 +14,8 @@
 10. Jalankan [nama pembuat invoice](supabase/migrations/20261218145930_invoice_created_by.sql) sebelum memperbarui aplikasi. Versi baru `issue_invoice` menerima `p_created_by` dan membedakan nama cetak dari identitas sesi. Hak akses tetap mengikuti sesi admin atau finance.
 11. Terapkan [pembatasan akses dan audit](supabase/migrations/20261219000100_access_integrity.sql), lalu [foto privat dan penyelesaian trip](supabase/migrations/20261219000200_driver_proofs.sql). Pastikan Storage aktif dan RLS pada `storage.objects` sudah menyala. Jalankan dua migrasi ini saat pergantian versi aplikasi karena akses tulis tabel dan RPC lama akan ditutup. Periksa [audit serta checklist rilis](SECURITY.md) terlebih dahulu.
 12. Setelah migrasi foto, jalankan [nomor trip dan Notif Number](supabase/migrations/20261219000300_optional_sj_invoice_notif.sql) sebelum merilis aplikasi. Muat ulang tab yang sudah terbuka setelah rilis. Nomor SJ lama dan invoice tanpa Notif Number tetap berlaku. Tidak perlu mengisi ulang data lama.
-13. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci`, `npm test`, `npm run lint`, dan `npm run build` dengan konfigurasi proyek yang benar. Gunakan `npm start` untuk produksi atau `npm run dev` untuk pengembangan. Ulangi build bila URL atau kunci publik diganti.
+13. Jalankan [migrasi notif_no](supabase/migrations/20261219032901_invoice_notif_no.sql) di SQL Editor setelah langkah 12 dan sebelum merilis versi web ini. Jalankan hanya migrasi yang belum diterapkan. Fungsi baru menggunakan sesi pemanggil dan hak akses tabel yang sudah ada.
+14. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci`, `npm test`, `npm run lint`, dan `npm run build` dengan konfigurasi proyek yang benar. Gunakan `npm start` untuk produksi atau `npm run dev` untuk pengembangan. Ulangi build bila URL atau kunci publik diganti.
 
 ## Tarif minimum dan cetak invoice
 
@@ -23,7 +24,7 @@
 - Terapkan batas hanya sekali per trip. Gunakan nominal terbesar antara biaya berat dasar dan minimum, tanpa membulatkan rasio kg sebelum perhitungan nominal. Selisih pembulatan kumulatif membagi biaya sampai sen dan berat sampai enam desimal agar jumlah detail sama dengan total. Berat fisik barang tetap.
 - PostgreSQL menyimpan `min_charge_snapshot`, `min_chargeable_kg`, `cargo_chargeable_kg`, dan `minimum_applied` di trip. `chargeable_weight_kg` dan `shipping_cost` menyimpan hasil akhir. Perubahan master tarif tidak mengubah harga yang sudah tersimpan. Perubahan kota saat penerbitan SJ menggunakan tarif aktif sesuai tanggal trip. Persetujuan barang manual menghitung ulang dari ukuran muatan dan tarif tersimpan.
 - Trip sebelum migrasi bertanda minimum tidak tercatat. Untuk koreksi, admin memilih **Trip, SJ & Invoice → Hitung ulang ongkir**, memeriksa harga lama dan estimasi baru, lalu **Terapkan tarif**. Ini mengganti tarif dengan tarif aktif sesuai tanggal trip. Aksi ditolak untuk trip batal atau yang sudah memiliki invoice. Migrasi tidak menulis ulang tagihan atau nomor lama.
-- Invoice baru menggunakan `INV/ASI/<bulan Romawi>/<nomor urut>`. Aplikasi melanjutkan urutan database dengan minimal empat digit. Wajib isi Notif Number saat rekonsiliasi. Gunakan satu baris hingga 100 karakter. Nomor disimpan di `invoices.notif_number`.
+- Invoice baru menggunakan `INV/ASI/<bulan Romawi>/<nomor urut>`. Aplikasi melanjutkan urutan database dengan minimal empat digit. Wajib isi Notif Number saat rekonsiliasi. Gunakan satu baris hingga 100 karakter. Nomor baru disimpan di `public.invoices.notif_no` sebagai teks agar nol di depan tetap utuh. Kolom `notif_number` tetap digunakan untuk membaca nomor lama. Tidak ada pengisian ulang data historis.
 - **Created by** dapat diisi satu baris sampai 100 karakter. Penerbitan menyimpan nama yang sudah dirapikan di `invoices.prepared_by` dalam transaksi yang sama. Jika kosong, nilainya `NULL`. Perubahan ini tidak menimpa data pembuat invoice lama.
 - **BILL TO** pada semua pratinjau dan unduhan, termasuk cetak ulang, memakai PT. GATEAWAY CONTAINER LINE dari [alamat penagihan](src/features/documents/invoice-bill-to.json). DETAIL OF CHARGES tetap menampilkan pengirim dan penerima barang. Nilai kosong untuk COST ALLOCATION NUMBER, NOTIF NO. dan Created by tidak dicetak dengan tanda pengganti. Catatan minimum tetap bisa dilihat di rekonsiliasi admin.
 - Untuk kertas perusahaan, pilih A4 potret, ukuran aktual 100%, tanpa opsi penyesuaian ukuran. Margin kosong atas 145 pt (sekitar 51 mm), bawah 52 pt (sekitar 18 mm). PDF tidak menggambar logo, stempel, meterai, tanda tangan, atau garis kop. Cetak uji pada kertas biasa lalu sejajarkan dengan kop fisik sebelum penagihan. Server produksi memerlukan `ASTA_BRI_ACCOUNT_NUMBER` yang sama dengan pengaturan server lokal.
@@ -91,6 +92,21 @@ select
 - Untuk trip lama tanpa pengirim, sistem menandai data yang belum tercatat. Lengkapi pengirim saat menerbitkan SJ atau, jika SJ sudah selesai, saat membuat invoice. Kota dan penerima SJ yang sudah terbit dipertahankan. Migrasi tidak mengubah nominal tagihan lama.
 - `invoices` mendapat `reference_number`, `etd`, `eta`, dan `prepared_by`. DO No. memakai Delivery Number atau nomor SJ jika kosong, ETD awal mengikuti DN, ETA opsional, dan referensi awal memakai nomor trip. DATE adalah tanggal invoice. Total Package menjumlahkan qty, GWT menjumlahkan berat kotor dan CBM menjumlahkan volume muatan. Rincian tarif dan total berasal dari tagihan di database.
 - PDF A4 dihasilkan di server dengan sesi Supabase pengguna. `shipment_document_with_numbers` menerapkan RLS. Driver dapat melihat foto SJ miliknya di Detail trip. PDF SJ tidak diterbitkan. Admin, finance, dan manajemen berizin dapat membaca invoice. Untuk mencetak, buka **Detail → Pratinjau**.
+
+### Verifikasi Notif Number setelah migrasi
+
+Jalankan kueri baca berikut di SQL Editor. Hasil yang diharapkan adalah satu baris dengan tipe `text`, nullable `YES`, dan `rpc_ready` bernilai `true`.
+
+```sql
+select data_type, is_nullable,
+  to_regprocedure('public.issue_invoice_with_notif(bigint,jsonb,text,date,date,text,text)') is not null as rpc_ready
+from information_schema.columns
+where table_schema='public' and table_name='invoices' and column_name='notif_no';
+```
+
+1. Gunakan akun admin atau finance dan trip selesai yang belum ditagih di lingkungan uji. Pada **Trip, SJ & Invoice → Buat invoice**, kosongkan Notif Number atau isi spasi. Penerbitan harus ditolak dan trip tetap belum ditagih.
+2. Masukkan `  0007/NT  ` dan terbitkan. Periksa bahwa RPC `issue_invoice_with_notif` menerima `p_notif_no` dan mengembalikan `invoice_id` serta `notif_no` bernilai `0007/NT`. Buka ulang **Detail**. Cocokkan angka dengan blok NOTIF NO. di pratinjau, unduhan, dan cetak PDF.
+3. Periksa invoice lama dengan dan tanpa nomor. Nomor yang sudah ada tetap terlihat. Blok yang belum diisi tetap kosong. Management hanya dapat membaca dan driver tidak mendapatkan data invoice.
 
 ### Verifikasi invoice di lokal dan Vercel
 

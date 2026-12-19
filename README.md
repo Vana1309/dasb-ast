@@ -4,7 +4,7 @@ Next.js 16, React 19, TypeScript, Tailwind CSS dan Supabase Auth + PostgreSQL de
 
 ## Menjalankan aplikasi
 
-1. Ikuti [panduan migrasi, impor barang, dan uji penerimaan](DEPLOYMENT.md). Terapkan migrasi berurutan sampai `20261219000300_optional_sj_invoice_notif.sql`. Periksa [checklist keamanan dan rilis](SECURITY.md). Jalankan penambahan role `management` secara terpisah.
+1. Ikuti [panduan migrasi, impor barang, dan uji penerimaan](DEPLOYMENT.md). Terapkan migrasi berurutan sampai `20261219032901_invoice_notif_no.sql`. Periksa [checklist keamanan dan rilis](SECURITY.md). Jalankan penambahan role `management` secara terpisah.
 2. Salin `.env.example` menjadi `.env.local` jika belum ada. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` dengan URL dan publishable key proyek yang sama.
 3. Isi `ASTA_BRI_ACCOUNT_NUMBER` hanya di server sebelum menggunakan invoice untuk penagihan. Gunakan Node.js 22.13+ atau 24. Jalankan `npm ci` kemudian `npm run dev`. Buka `http://localhost:3000/login`.
 4. Jalankan `npm test` untuk pengujian perhitungan, login berdasarkan peran, serta alur SQL di PostgreSQL lokal PGlite. Tes ini tidak mengakses data proyek Supabase.
@@ -56,5 +56,5 @@ Log terminal `[login] supabase.auth.signInWithPassword` menunjukkan host dan res
 - RLS membatasi data sesuai sesi pengguna. Driver hanya dapat melihat trip miliknya. Manajemen mendapat hak baca lintas driver dan tidak memiliki hak menulis data operasional.
 - `register_driver_trip` mewajibkan Delivery Number. Cost Allocation Number bersifat opsional. RPC `complete_driver_trip` mencatat penerima dan bukti privat pada SJ. [Lihat alur dan uji pengajuan](DEPLOYMENT.md#nomor-pengiriman-dan-pengajuan-master).
 - Fungsi internal `submit_routed_trip` memvalidasi kedua customer dan kota. PostgreSQL menghitung tarif, berat volumetrik, dan ongkir. `issue_shipment` menyimpan rute saat verifikasi SJ klien dan menghitung ulang tarif bila kota berubah.
-- `issue_invoice` memerlukan Notif Number dan menerima nama Created by opsional, lalu memakai `reconcile_shipment` untuk mencocokkan rute dengan SJ dan menerbitkan invoice untuk trip selesai. `shipment_document_with_numbers` membaca rincian sesuai izin sesi. Lihat [uji rute dan PDF](DEPLOYMENT.md#rute-pengiriman-dan-pdf).
+- `issue_invoice_with_notif` memerlukan Notif Number dan menerima nama Created by opsional. RPC menggunakan alur rekonsiliasi yang sama dan mengembalikan `invoice_id` serta `notif_no`. `shipment_document_with_numbers` membaca rincian sesuai izin sesi. Lihat [uji rute dan PDF](DEPLOYMENT.md#rute-pengiriman-dan-pdf).
 - UI ini merupakan fondasi operasional. Form create/edit dan alur persetujuan dapat diperluas sesuai SOP final.

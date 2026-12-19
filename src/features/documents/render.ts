@@ -32,6 +32,8 @@ type Cargo = {
 export type ShipmentDocument = {
   trip: string;
   pricing?: TripPricing;
+  notif_no?: string | null;
+  // Older versions of shipment_document_with_numbers returned only this key.
   notification?: string | null;
   sj: string | null;
   deliveryNumber?: string | null;
@@ -293,7 +295,7 @@ function invoiceSpec(
                   optionalText(doc.costAllocationNumber),
                 ],
               },
-              { text: [{ text: "NOTIF NO. :  ", bold: true }, optionalText(doc.notification)] },
+              { text: [{ text: "NOTIF NO. :  ", bold: true }, optionalText(doc.notif_no ?? doc.notification)] },
             ],
           ],
         },

@@ -15,6 +15,7 @@ import {
 } from "./route-model";
 import { NumberFields, NumberSummary, readNumbers, type ShipmentNumbers } from "./shipment-numbers";
 import { DocumentLinks } from "./document-links";
+import { notifRequired, readNotifNumber, type IssuedInvoice } from "./invoice-notif";
 import billTo from "@/features/documents/invoice-bill-to.json";
 import { ListChecks } from "lucide-react";
 import { SectionHeading } from "@/components/section-heading";
@@ -38,6 +39,7 @@ type Invoice = {
   id: number;
   invoice_number: string;
   reference_number: string | null;
+  notif_no: string | null;
   notif_number: string | null;
   etd: string | null;
   eta: string | null;
@@ -112,7 +114,7 @@ const fields =
   routeFields +
   ",profiles(full_name),vehicles(plate_number),delivery_orders(sj_number,sj_date,status,received_by,received_at,sj_photo_path,handover_photo_path,delivery_number,cost_allocation_number),trip_items(item_code_snapshot,item_name_snapshot,quantity,total_volume_m3,total_weight_kg,volumetric_weight_kg,chargeable_weight_kg,shipping_cost)";
 const invoiceFields =
-  ",invoices(id,invoice_number,invoice_date,reference_number,notif_number,etd,eta,prepared_by,total_amount,payment_status,payments(amount_paid,payment_date,payment_method))";
+  ",invoices(id,invoice_number,invoice_date,reference_number,notif_no,notif_number,etd,eta,prepared_by,total_amount,payment_status,payments(amount_paid,payment_date,payment_method))";
 function BillTo() {
   return (
     <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed">
@@ -173,8 +175,8 @@ function Details({ trip: t, showRoute = true }: { trip: Trip; showRoute?: boolea
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-4 gap-y-2 rounded-xl border p-4 text-xs">
             <dt>REF NUMBER</dt>
             <dd className="break-words">{invoice.reference_number || t.trip_number}</dd>
-            <dt>NOTIF NO.</dt>
-            <dd className="break-words">{invoice.notif_number?.trim()}</dd>
+            <dt>NOTIF NO. :</dt>
+            <dd className="break-words">{(invoice.notif_no ?? invoice.notif_number)?.trim()}</dd>
             <dt>ETD</dt>
             <dd>{invoice.etd ? dateID(invoice.etd) : "—"}</dd>
             <dt>ETA</dt>
@@ -259,6 +261,7 @@ export function TripList({ role }: { role: Role }) {
         t.delivery_orders?.cost_allocation_number,
         t.invoices?.invoice_number,
         t.invoices?.reference_number,
+        t.invoices?.notif_no ?? t.invoices?.notif_number,
         cityPair(t),
         t.profiles?.full_name,
       ]
@@ -307,10 +310,11 @@ export function TripList({ role }: { role: Role }) {
       });
     if (action === "numbers")
       await rpc("edit_shipment_numbers", { p_trip_id: t.id, p_numbers: readNumbers(form) });
+    let issued: IssuedInvoice | undefined;
     if (action === "invoice")
-      await rpc("issue_invoice", {
+      issued = await rpc("issue_invoice_with_notif", {
         p_created_by: textValue(form, "created_by", false) || null,
-        p_notif_number: textValue(form, "notif_number"),
+        p_notif_no: readNotifNumber(form),
         p_trip_id: t.id,
         p_route: draft,
         p_reference: textValue(form, "reference", false) || null,
@@ -332,7 +336,9 @@ export function TripList({ role }: { role: Role }) {
         numbers: "Nomor pengiriman diperbarui.",
         reprice: "Ongkir diperbarui dengan tarif yang berlaku untuk tanggal trip.",
 
-        invoice: "Invoice dan rincian diterbitkan.",
+        invoice: issued
+          ? `Invoice diterbitkan dengan Notif Number ${issued.notif_no}.`
+          : "Invoice diterbitkan.",
         pay: "Pembayaran tersimpan.",
         detail: "",
       }[action],
@@ -617,10 +623,18 @@ export function TripList({ role }: { role: Role }) {
                   />
                   <Input
                     label="Notif Number"
-                    name="notif_number"
+                    name="notif_no"
                     required
                     pattern={".*\\S.*"}
                     maxLength={100}
+                    autoComplete="off"
+                    onInvalid={(e) => {
+                      if (!e.currentTarget.value.trim()) e.currentTarget.setCustomValidity(notifRequired);
+                    }}
+                    onInput={(e) => e.currentTarget.setCustomValidity("")}
+                    onBlur={(e) => {
+                      e.currentTarget.value = e.currentTarget.value.trim();
+                    }}
                   />
                 </div>
               </div>

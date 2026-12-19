@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { notifInvalid, notifRequired } from "@/features/trips/invoice-notif";
 
 export const numberID = (value: number, digits = 3) =>
   Number(value).toLocaleString("id-ID", { maximumFractionDigits: digits });
@@ -14,6 +15,10 @@ export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ja
 export function messageOf(error: unknown) {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   switch (code) {
+    case "AN001":
+      return notifRequired;
+    case "AN002":
+      return notifInvalid;
     case "23505":
       return "Data sudah ada. Periksa kembali kode, nama, atau nomor yang digunakan.";
     case "23503":

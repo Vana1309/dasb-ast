@@ -9,6 +9,18 @@ import { renderDocument } from "../src/features/documents/render.ts";
 import { readInvoiceDownload } from "../src/features/documents/invoice-file.ts";
 import { customerStop, validRoute } from "../src/features/trips/route-model.ts";
 import { allowed } from "../src/lib/supabase/admin-access.ts";
+import { readNotifNumber } from "../src/features/trips/invoice-notif.ts";
+
+test("Notif Number requires one nonblank line and preserves leading zeroes", () => {
+  const form = new FormData();
+  assert.throws(() => readNotifNumber(form), /Notif Number wajib diisi/);
+  for (const invalid of ["", "   ", "\t", "\u00a0", "N\n123", "x".repeat(101)]) {
+    form.set("notif_no", invalid);
+    assert.throws(() => readNotifNumber(form), /Notif Number/);
+  }
+  form.set("notif_no", "  0007/NT  ");
+  assert.equal(readNotifNumber(form), "0007/NT");
+});
 
 const sender = { id: 1, customer_name: "Pabrik Bekasi", address: "Jl. Gudang", phone: "021", city_id: 1 };
 const receiver = { id: 2, customer_name: "RS Bandung", address: "Jl. Utama", phone: "022", city_id: 2 };
@@ -319,8 +331,8 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
     const pdf = await renderDocument({
       ...sample,
       invoice,
-      ...(invoice === withoutSj ? { sj: null, costAllocationNumber: null } : {}),
-      ...(blank ? { notification: "  ", costAllocationNumber: null } : {}),
+      ...(invoice === withoutSj ? { sj: null, costAllocationNumber: null, notif_no: "  0007/NT  " } : {}),
+      ...(blank ? { notif_no: null, notification: "  ", costAllocationNumber: null } : {}),
     }, "0000000000");
     if (invoice) {
       const disposition = invoice === withoutSj ? "inline" : "attachment";
@@ -405,14 +417,16 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
         if (invoice === withoutSj) {
           assert.match(all, /INV\/ASI\/XII\/0007/);
           assert.match(all, /DO-0081/);
-          assert.doesNotMatch(all, /CA-EXAMPLE-908|null|undefined/);
+          assert.match(all, /NOTIF NO\. : 0007\/NT/);
+          assert.doesNotMatch(all, /CA-EXAMPLE-908|NOT-328|null|undefined/);
         }
         if (blank) {
           assert.doesNotMatch(all, /CA-EXAMPLE-908|Finance 01|NOT-328/);
+          assert.match(all, /NOTIF NO\. : DETAIL OF CHARGES/);
           assert.match(all.trim(), /Created by :$/);
         } else {
           assert.match(all, /Created by : Finance 01/);
-          assert.match(all, /NOT-328/);
+          if (invoice !== withoutSj) assert.match(all, /NOT-328/);
         }
       } else {
         assert.match(all, /SJ-043/);
