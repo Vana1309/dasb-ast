@@ -1,27 +1,21 @@
-import pdfmake from "pdfmake";
+import pdfmake from "pdfmake/build/pdfmake.js";
 import billTo from "./invoice-bill-to.json" with { type: "json" };
 import type { TripPricing } from "../trips/shipping-calculation";
 import fonts from "pdfmake/build/vfs_fonts.js";
 import type { Content, TDocumentDefinitions, TableCell, CustomTableLayout } from "pdfmake/interfaces";
 
-// The same four Roboto files are bundled in pdfmake's virtual filesystem.
-// Serverless deployments do not need to resolve font paths on disk.
-function roboto(variant: string) {
-  const encoded = fonts[`Roboto-${variant}.ttf`];
-  if (typeof encoded !== "string" || !encoded) throw new Error("Missing invoice font");
-  return Buffer.from(encoded, "base64");
-}
-
+// Use the self-contained engine in Node. Its filesystem is virtual, so a
+// function cold start needs only the engine and the Roboto VFS module.
+pdfmake.addVirtualFileSystem(fonts);
 pdfmake.setFonts({
   Roboto: {
-    normal: roboto("Regular"),
-    bold: roboto("Medium"),
-    italics: roboto("Italic"),
-    bolditalics: roboto("MediumItalic"),
+    normal: "Roboto-Regular.ttf",
+    bold: "Roboto-Medium.ttf",
+    italics: "Roboto-Italic.ttf",
+    bolditalics: "Roboto-MediumItalic.ttf",
   },
 });
 pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy(() => false);
 
 type Party = { name: string; address: string | null; phone: string | null; cityName: string };
 type Cargo = {
@@ -39,7 +33,7 @@ export type ShipmentDocument = {
   trip: string;
   pricing?: TripPricing;
   notification?: string | null;
-  sj: string;
+  sj: string | null;
   deliveryNumber?: string | null;
   costAllocationNumber?: string | null;
   dn: string;
@@ -225,7 +219,7 @@ function invoiceSpec(
     ["Origin", doc.origin.name, "REF NUMBER", bill.reference],
     ["ETD/ETA", d(bill.etd) + " - " + d(bill.eta), "DATE", d(bill.date)],
     ["City of Origin", doc.origin.cityName, "Total Package", num(sum("qty"), 0) + " PK"],
-    ["DO No.", doc.deliveryNumber || doc.sj, "GWT", num(sum("kg")) + " kg"],
+    ["DO No.", doc.deliveryNumber || doc.sj || "", "GWT", num(sum("kg")) + " kg"],
     ["Destination", doc.destination.cityName, "CBM", num(sum("volume"), 9) + " m³"],
   ];
   const border: CustomTableLayout = {
@@ -389,14 +383,14 @@ function invoiceSpec(
 export async function renderDocument(doc: ShipmentDocument, account?: string) {
   if (doc.invoice) return pdfmake.createPdf(invoiceSpec(doc, doc.invoice, account)).getBuffer();
   const title = "SURAT JALAN",
-    number = doc.sj;
+    number = doc.sj ?? "";
   const sum = (field: "kg" | "qty" | "volume") => doc.lines.reduce((n, r) => n + Number(r[field]), 0);
   const packages = num(sum("qty"), 0),
     kg = num(sum("kg")) + " kg",
     cbm = num(sum("volume"), 9) + " m³";
   const meta: [string, string][][] = [
     [
-      ["NOMOR SJ", doc.sj],
+      ["NOMOR SJ", number],
       ["TANGGAL PENGIRIMAN (DN)", date(doc.dn)],
       ["NOMOR TRIP", doc.trip],
     ],
@@ -408,7 +402,7 @@ export async function renderDocument(doc: ShipmentDocument, account?: string) {
     [
       ["DELIVERY NUMBER", doc.deliveryNumber || "—"],
       ["COST ALLOCATION NUMBER", doc.costAllocationNumber || "—"],
-      ["DO No.", doc.deliveryNumber || doc.sj],
+      ["DO No.", doc.deliveryNumber || number],
     ],
   ];
   const content: Content[] = [

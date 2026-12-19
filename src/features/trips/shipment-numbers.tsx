@@ -25,7 +25,8 @@ export function NumberFields({
   originalId?: number;
 }) {
   const [manual, setManual] = useState<string>();
-  const saved = customer?.id === originalId ? order?.cost_allocation_number : null;
+  const initial =
+    order && customer?.id === originalId ? order.cost_allocation_number : customer?.cost_allocation_number;
   return (
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -39,18 +40,16 @@ export function NumberFields({
           pattern={".*\\S.*"}
         />
         <Input
-          label="Cost Allocation Number"
+          label="Cost Allocation Number (opsional)"
           name="cost_allocation_number"
           maxLength={100}
           autoComplete="off"
-          value={manual ?? saved ?? customer?.cost_allocation_number ?? ""}
+          value={manual ?? initial ?? ""}
           onChange={(e) => setManual(e.target.value)}
-          required
-          pattern={".*\\S.*"}
         />
       </div>
       <p className="text-xs leading-5 text-slate-500">
-        Nomor alokasi mengikuti customer tujuan bila tersedia dan bisa disesuaikan untuk trip ini.
+        Nomor alokasi dari customer tujuan dapat diubah atau dikosongkan untuk trip ini.
       </p>
     </div>
   );

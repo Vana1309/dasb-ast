@@ -40,8 +40,6 @@ async function runDriverRpc(
     }
     const { error } = await db.rpc(name, params);
     if (error?.code === "P0001") {
-      if (error.message.includes("Nomor surat jalan sudah dipakai"))
-        return { error: "Nomor SJ sudah digunakan. Periksa riwayat trip." };
       if (error.message.includes("Tarif aktif"))
         return { error: "Rute belum tersedia untuk tanggal tersebut. Hubungi admin." };
       return { error: "Periksa status trip, tanggal, barang dan data pengiriman. Muat ulang bila perlu." };
@@ -62,7 +60,6 @@ export type DriverLine = { quantity: number } & (
   { item_id: number } | { manual_name: string; notes: string }
 );
 export async function submitTrip(input: {
-  number: string;
   day: string;
   vehicle: number;
   route: ShipmentRoute;
@@ -70,15 +67,8 @@ export async function submitTrip(input: {
   lines: DriverLine[];
   photo: FormDataEntryValue | null;
 }) {
-  if (
-    typeof input?.number !== "string" ||
-    !input.number.trim() ||
-    input.number.length > 100 ||
-    !validDate(input.day) ||
-    !validId(input.vehicle) ||
-    !validRoute(input.route)
-  )
-    return { error: "Lengkapi SJ, kendaraan, customer, serta kota asal dan tujuan." };
+  if (!validDate(input?.day) || !validId(input.vehicle) || !validRoute(input.route))
+    return { error: "Lengkapi tanggal DN, kendaraan, customer, serta kota asal dan tujuan." };
   if (
     !Array.isArray(input.lines) ||
     !input.lines.length ||
@@ -98,21 +88,20 @@ export async function submitTrip(input: {
     )
   )
     return { error: "Periksa nama dan jumlah barang." };
-  if (
-    !input.numbers ||
-    [input.numbers.delivery_number, input.numbers.cost_allocation_number].some(
-      (v) => typeof v !== "string" || !v.trim() || v.trim().length > 100 || /[\r\n]/.test(v),
-    )
-  )
-    return { error: "Periksa Delivery Number dan Cost Allocation Number." };
+  const delivery = input.numbers?.delivery_number;
+  const allocation = input.numbers?.cost_allocation_number;
+  const validNumber = (v: unknown): v is string =>
+    typeof v === "string" && v.trim().length <= 100 && !/\p{Cc}/u.test(v);
+  if (!validNumber(delivery) || !delivery.trim()) return { error: "Isi Delivery Number yang valid." };
+  if (allocation != null && !validNumber(allocation)) return { error: "Periksa Cost Allocation Number." };
   return runDriverRpc(
     "register_driver_trip",
     {
       p_numbers: {
-        delivery_number: input.numbers.delivery_number?.trim() || null,
-        cost_allocation_number: input.numbers.cost_allocation_number?.trim() || null,
+        delivery_number: delivery.trim(),
+        cost_allocation_number: allocation?.trim() || null,
       },
-      p_sj_number: input.number.trim(),
+      p_sj_number: null,
       p_sj_date: input.day,
       p_vehicle_id: input.vehicle,
       p_route: input.route,

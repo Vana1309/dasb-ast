@@ -27,6 +27,9 @@ export async function proxy(request: NextRequest) {
   };
   const isLogin = request.nextUrl.pathname === "/login";
   if (isLogin && request.method === "POST") return next();
+  // The document handler refreshes cookies and verifies the user and role itself.
+  // Avoid a second Auth round trip and keep errors inside its JSON boundary.
+  if (request.nextUrl.pathname.startsWith("/api/documents/")) return next();
 
   let response = next();
   const supabase = createServerClient(

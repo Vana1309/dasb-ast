@@ -313,21 +313,25 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
     discount: 0,
     tax: 0,
   };
-  for (const invoice of [null, inv, { ...inv, author: null }, { ...inv, author: "  " }]) {
+  const withoutSj = { ...inv, number: "INV/ASI/XII/0007" };
+  for (const invoice of [null, inv, withoutSj, { ...inv, author: null }, { ...inv, author: "  " }]) {
     const blank = invoice && !invoice.author?.trim();
     const pdf = await renderDocument({
       ...sample,
       invoice,
+      ...(invoice === withoutSj ? { sj: null, costAllocationNumber: null } : {}),
       ...(blank ? { notification: "  ", costAllocationNumber: null } : {}),
     }, "0000000000");
     if (invoice) {
+      const disposition = invoice === withoutSj ? "inline" : "attachment";
+      const filename = invoice.number.replaceAll("/", "-") + ".pdf";
       const download = await readInvoiceDownload(new Response(pdf, {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="INV-ASI-XII-006.pdf"',
+          "Content-Disposition": disposition + '; filename="' + filename + '"',
         },
       }), 6);
-      assert.equal(download.filename, "INV-ASI-XII-006.pdf");
+      assert.equal(download.filename, filename);
       assert.equal(download.blob.type, "application/pdf");
       assert.equal(download.blob.size, pdf.byteLength);
     }
@@ -361,7 +365,7 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
       const all = pages.join(" ");
       for (const expected of ["DO-0081", "COST ALLOCATION NUMBER"])
         assert.ok(all.includes(expected), expected);
-      if (!blank) assert.match(all, /CA-EXAMPLE-908/);
+      if (!blank && invoice !== withoutSj) assert.match(all, /CA-EXAMPLE-908/);
       if (!invoice) for (const entry of entries) assert.equal(all.split(entry.code).length, 2, entry.code);
       else assert.doesNotMatch(all, /KODE-|OPERASIONAL LOGISTIK/);
       for (const word of [
@@ -398,6 +402,11 @@ test("SJ paginates item details and A4 invoice consolidates the route below the 
         ])
           assert(all.includes(word), word);
         assert.doesNotMatch(all, /Tarif\/kg|Minimum rute|Berat minimum|No\. SJ|SJ-043|Tidak tercatat|—/);
+        if (invoice === withoutSj) {
+          assert.match(all, /INV\/ASI\/XII\/0007/);
+          assert.match(all, /DO-0081/);
+          assert.doesNotMatch(all, /CA-EXAMPLE-908|null|undefined/);
+        }
         if (blank) {
           assert.doesNotMatch(all, /CA-EXAMPLE-908|Finance 01|NOT-328/);
           assert.match(all.trim(), /Created by :$/);

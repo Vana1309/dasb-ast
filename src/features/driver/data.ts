@@ -25,7 +25,7 @@ export type DriverTrip = RoutedTrip & {
   status: string;
   vehicles: { plate_number: string } | null;
   delivery_orders:
-    (ProofInfo & ShipmentNumbers & { sj_number: string; sj_date: string; status: string }) | null;
+    (ProofInfo & ShipmentNumbers & { sj_number: string | null; sj_date: string; status: string }) | null;
   trip_items: {
     item_name_snapshot: string;
     item_code_snapshot: string;

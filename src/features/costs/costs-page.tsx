@@ -114,9 +114,9 @@ export function CostsPage() {
               empty={data.deliveries.length ? undefined : "Tidak ada pengiriman pada bulan ini."}
             >
               {data.deliveries.map((o) => (
-                <tr key={o.sj_number}>
+                <tr key={o.id}>
                   <td>{o.trips.trip_number}</td>
-                  <td>{o.sj_number}</td>
+                  <td>{o.sj_number ?? "—"}</td>
                   <td>{dateID(o.sj_date)}</td>
                   <td>{o.trips.invoices?.invoice_number ?? "Belum terbit"}</td>
                   <td>{o.trips.invoices ? dateID(o.trips.invoices.invoice_date) : "—"}</td>

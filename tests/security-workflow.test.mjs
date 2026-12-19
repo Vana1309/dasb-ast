@@ -12,8 +12,8 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
   const one = async (sql, args = []) => Object.values((await query(sql, args))[0])[0];
   const route = { origin: { customerId: 1, cityId: 1 }, destination: { customerId: 2, cityId: 2 } };
   const docs = (id, k) => one("select shipment_document_with_numbers($1,$2)", [id, k]);
-  const invoice = (id, author = null) =>
-    one("select issue_invoice($1,$2,'R001',current_date,current_date,' N-001 ',$3)", [id, route, author]);
+  const invoice = (id, author = null, notif = " N-001 ") =>
+    one("select issue_invoice($1,$2,'R001',current_date,current_date,$3,$4)", [id, route, notif, author]);
   try {
     await db.exec(`create role authenticated; create role anon;create schema auth;
  create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,email_confirmed_at timestamptz default now(),deleted_at timestamptz,banned_until timestamptz);
@@ -47,6 +47,16 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated;
     grant select,insert,update,delete on storage.objects to authenticated;`);
+    // A pre-migration invoice without a notification must remain readable and payable.
+    const legacy = await one("select submit_numbered_trip('SJ-OLD',current_date,1,$1,$2,'{}')", [
+      route,
+      JSON.stringify([{ item_id: 1, quantity: 1 }]),
+    ]);
+    await login(2);
+    await one("select issue_numbered_shipment($1,'SJ-OLD',current_date,$2,'{}')", [legacy, route]);
+    await one("select delivery_step($1,p_receiver=>'Budi')", [legacy]);
+    const legacyInvoice = await invoice(legacy, null, null);
+    await db.exec("update customers set cost_allocation_number='DEFAULT' where id=2");
     for (const f of files.slice(next)) await apply(f);
     assert.equal(await one("select public from storage.buckets"), false);
     assert.equal(
@@ -71,7 +81,7 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
     const submit = (
       nums,
       key = photo("sj"),
-      sj = "SJ-1",
+      sj = null,
       items = [{ item_id: 1, quantity: 1, shipping_cost: 1 }],
     ) =>
       one("select register_driver_trip($1,current_date,1,$2,$3::jsonb,$4,$5)", [
@@ -86,7 +96,8 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
     await assert.rejects(upload(photo("sj", 5)), /row-level security/);
     await upload(photo("sj"));
     await assert.rejects(submit({ ...numbers, delivery_number: " " }), /tidak lengkap/);
-    await assert.rejects(submit({ ...numbers, cost_allocation_number: null }), /tidak lengkap/);
+    await assert.rejects(submit({ ...numbers, cost_allocation_number: 12 }), /tidak lengkap/);
+    await assert.rejects(submit({ ...numbers, cost_allocation_number: "x".repeat(101) }), /100 karakter/);
     await assert.rejects(
       one("select submit_numbered_trip('1',current_date,1,$1,'[]','{}')", [route]),
       /permission denied/,
@@ -98,7 +109,7 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
       query("insert into items(item_code,item_name) values ('FAKE','FAKE')"),
       /row-level security/,
     );
-    const id = await submit(numbers);
+    const id = await submit({ ...numbers, cost_allocation_number: null });
     assert.equal(await one("select count(*)::int from storage.objects"), 1);
     for (const table of [
       "trips",
@@ -114,6 +125,9 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
     const history = () => one("select driver_trip_history()");
     const [trip] = await history();
     assert.equal(trip.delivery_orders.delivery_number, "DN01");
+    assert.equal(trip.delivery_orders.sj_number, null);
+    assert.equal(trip.delivery_orders.cost_allocation_number, null);
+    assert.match(trip.trip_number, /^TR-ASI-\d+$/);
     assert.equal(trip.trip_items.length, 1);
     assert.doesNotMatch(JSON.stringify(trip), /shipping_cost|rate_per_kg|min_charge|225000|45000/);
     assert.equal(await docs(id, "sj"), null);
@@ -129,7 +143,12 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
     await complete(id);
     await assert.rejects(complete(id), /tidak aktif/);
     assert.equal((await history())[0].status, "completed");
-    const second = await submit(numbers, null, "SJ-2", [{ manual_name: "New item", quantity: 2 }]);
+    const second = await submit({ delivery_number: "DN02" }, null, null, [
+      { manual_name: "New item", quantity: 2 },
+    ]);
+    assert.notEqual((await history())[0].trip_number, trip.trip_number);
+    assert.equal((await history())[0].delivery_orders.cost_allocation_number, null);
+    const oldClient = await submit(numbers, null, "SJ-2");
     await assert.rejects(complete(second), /verifikasi/);
     await login(2);
     const pending = await one("select id from pending_items where trip_id=$1", [second]);
@@ -153,12 +172,30 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
       one("select edit_shipment_numbers($1,$2)", [id, { delivery_number: " " }]),
       /client_delivery_complete/,
     );
-    await one("select issue_numbered_shipment($1,'SJ-2',current_date,$2,$3)", [second, route, numbers]);
+    await one("select issue_numbered_shipment($1,null,current_date,$2,$3)", [
+      second,
+      route,
+      { delivery_number: "DN02", cost_allocation_number: "  " },
+    ]);
+    assert.deepEqual(
+      await query("select sj_number, cost_allocation_number from delivery_orders where trip_id=$1", [second]),
+      [{ sj_number: null, cost_allocation_number: null }],
+    );
+    await one("select issue_numbered_shipment($1,null,current_date,$2,$3)", [oldClient, route, numbers]);
+    assert.equal(await one("select sj_number from delivery_orders where trip_id=$1", [oldClient]), "SJ-2");
     assert.equal(await one("select status from trips where id=$1", [second]), "on_delivery");
     await assert.rejects(one("select delivery_step($1,p_receiver=>'Budi')", [second]), /permission denied/);
+    for (const blank of [null, "", "  \t "])
+      await assert.rejects(invoice(id, "Cetak", blank), /Notif Number/);
+    await assert.rejects(invoice(id, "Cetak", "n".repeat(101)), /100 karakter/);
+    assert.equal(await docs(id, "invoice"), null);
     const inv = await invoice(id, "Cetak");
-    assert.equal(await one("select created_by_user_id from invoices"), uid(2));
-    assert.equal((await docs(id, "invoice")).invoice.author, "Cetak");
+    assert.equal(await one("select created_by_user_id from invoices where id=$1", [inv]), uid(2));
+    const bill = await docs(id, "invoice");
+    assert.equal(bill.invoice.author, "Cetak");
+    assert.equal(bill.notification, "N-001");
+    assert.equal(bill.costAllocationNumber, null);
+    assert.equal(bill.deliveryNumber, "DN01");
     await login(4);
     assert.equal(await one("select count(*)::int from storage.objects"), 2);
     await assert.rejects(
@@ -166,11 +203,15 @@ test("Final RLS and Storage contracts, driver handover, invoice actor and paymen
       /permission denied/,
     );
     await one("select record_payment($1,current_date,225000,'Bank',null)", [inv]);
-    assert.equal(await one("select payment_status from invoices"), "paid");
+    assert.equal(await one("select payment_status from invoices where id=$1", [inv]), "paid");
+    await one("select record_payment($1,current_date,225000,'Bank',null)", [legacyInvoice]);
+    const oldBill = await docs(legacy, "invoice");
+    assert.equal(oldBill.sj, "SJ-OLD");
+    assert.equal(oldBill.notification, null);
     await assert.rejects(one("select record_payment($1,current_date,10,'Bank',null)", [inv]), /melebihi/);
     await login(3);
     assert.equal(await one("select count(*)::int from storage.objects"), 2);
-    assert.equal(await one("select count(*)::int from invoices"), 1);
+    assert.equal(await one("select count(*)::int from invoices"), 2);
     assert.ok(await one("select count(*)::int from audit_log"));
     await assert.rejects(query("update invoices set total_amount=1"), /permission denied/);
     await assert.rejects(query("insert into cities(city_name) values ('test')"), /row-level security/);

@@ -223,7 +223,6 @@ export function TripEntry({
     setFailure("");
     try {
       const result = await submitTrip({
-        number: String(form.get("sj") ?? ""),
         numbers: readNumbers(form),
         photo: form.get("photo"),
         day,
@@ -263,23 +262,14 @@ export function TripEntry({
             </div>
             <NumberFields customer={data.customers.find((c) => c.id === route.destination.customerId)} />
             <PhotoInput />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="Nomor surat jalan (SJ)"
-                name="sj"
-                placeholder="Contoh: SJ-001"
-                required
-                autoComplete="off"
-              />
-              <Input
-                label="Tanggal surat jalan (DN)"
-                name="dn"
-                type="date"
-                value={day}
-                required
-                onChange={(e) => setDay(e.target.value)}
-              />
-            </div>
+            <Input
+              label="Tanggal surat jalan (DN)"
+              name="dn"
+              type="date"
+              value={day}
+              required
+              onChange={(e) => setDay(e.target.value)}
+            />
             <Field label="Kendaraan" required>
               <select
                 className="field"

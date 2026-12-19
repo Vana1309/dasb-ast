@@ -10,7 +10,22 @@ const errors: Record<number, string> = {
   404: "Invoice belum tersedia. Muat ulang daftar trip.",
   422: "Periksa kelengkapan data invoice.",
   429: "Tunggu sebentar sebelum mengunduh kembali.",
+  504: "Pembuatan PDF melebihi batas waktu. Silakan coba kembali.",
 };
+
+async function failureMessage(response: Response) {
+  let message = errors[response.status] ?? "PDF invoice tidak tersedia. Silakan coba kembali.";
+  if (response.status === 200) message = "Respons bukan PDF lengkap. Muat ulang halaman dan coba kembali.";
+  if (response.status === 503 && response.headers.get("content-type")?.startsWith("application/json")) {
+    const body = await response.json().catch(() => null);
+    if (body?.error === "DATA_UNAVAILABLE") message = "Data invoice belum dapat dimuat. Coba lagi.";
+    if (body?.error === "SESSION_UNAVAILABLE") message = "Sesi belum dapat diperiksa. Coba lagi.";
+  }
+  const ref = response.headers.get("x-invoice-request-id");
+  return response.status >= 500 && ref && /^[a-f0-9-]{36}$/.test(ref)
+    ? message + " Kode bantuan " + ref.slice(0, 8)
+    : message;
+}
 
 export function DocumentLinks({
   id,
@@ -21,35 +36,55 @@ export function DocumentLinks({
   invoiceStatus?: string;
   preview?: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"download" | "preview" | null>(null);
   const [error, setError] = useState("");
   if (!invoiceStatus || invoiceStatus === "cancelled") return null;
   const href = "/api/documents/invoice/" + id;
 
-  async function download() {
+  async function openPdf(mode: "download" | "preview") {
     if (busy) return;
-    setBusy(true);
+    // Reserve the tab during the click. Only navigate after verifying the PDF.
+    const tab = mode === "preview" ? window.open("about:blank", "_blank") : null;
+    if (mode === "preview" && !tab) {
+      setError("Izinkan tab baru untuk melihat pratinjau atau gunakan Unduh PDF invoice.");
+      return;
+    }
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = "Pratinjau invoice";
+      tab.document.body.textContent = "Menyiapkan PDF invoice…";
+    }
+    setBusy(mode);
     setError("");
     try {
-      const response = await fetch(href, {
+      const response = await fetch(tab ? href + "?preview=1" : href, {
+        credentials: "same-origin",
         cache: "no-store",
         redirect: "error",
         headers: { Accept: "application/pdf" },
       });
       const file = await readInvoiceDownload(response, id);
       if (!file) {
-        setError(errors[response.status] ?? "PDF invoice belum dapat dibuat. Silakan coba kembali.");
+        tab?.close();
+        setError(await failureMessage(response));
+        return;
+      }
+      if (tab?.closed) return;
+      const url = URL.createObjectURL(file.blob);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (tab) {
+        tab.location.replace(url);
         return;
       }
       const link = document.createElement("a");
-      link.href = URL.createObjectURL(file.blob);
+      link.href = url;
       link.download = file.filename;
       link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch {
-      setError("Unduhan gagal. Periksa koneksi dan sesi Anda, lalu coba kembali.");
+      tab?.close();
+      setError("PDF tidak dapat dimuat. Periksa koneksi dan sesi Anda, lalu coba kembali.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -58,11 +93,11 @@ export function DocumentLinks({
       <button
         className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
         type="button"
-        onClick={download}
-        disabled={busy}
+        onClick={() => openPdf("download")}
+        disabled={!!busy}
       >
         <Download size={14} />
-        {busy ? "Menyiapkan PDF…" : "Unduh PDF invoice"}
+        {busy === "download" ? "Menyiapkan PDF…" : "Unduh PDF invoice"}
       </button>
       {error && (
         <span role="alert" className="max-w-56 whitespace-normal text-xs text-red-700">
@@ -70,15 +105,15 @@ export function DocumentLinks({
         </span>
       )}
       {preview && (
-        <a
+        <button
           className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-          href={href + "?preview=1"}
-          target="_blank"
-          rel="noopener noreferrer"
+          type="button"
+          disabled={!!busy}
+          onClick={() => openPdf("preview")}
         >
           <Printer size={14} />
-          Pratinjau invoice
-        </a>
+          {busy === "preview" ? "Menyiapkan pratinjau…" : "Pratinjau invoice"}
+        </button>
       )}
     </div>
   );

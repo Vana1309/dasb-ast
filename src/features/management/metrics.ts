@@ -11,7 +11,7 @@ export type ManagementTrip = DatedTrip &
     customers: { customer_name: string } | null;
     vehicles: { plate_number: string } | null;
     delivery_orders:
-      | ({ sj_number: string; sj_date: string; status: string } & import("../trips/trip-photos").ProofInfo)
+      | ({ sj_number: string | null; sj_date: string; status: string } & import("../trips/trip-photos").ProofInfo)
       | null;
     invoices: {
       invoice_number: string;

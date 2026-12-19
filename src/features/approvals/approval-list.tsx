@@ -16,7 +16,7 @@ type Pending = {
   suggested_item_code: string | null;
   submitted_at: string;
   driver_notes: string | null;
-  trips: { trip_number: string; delivery_orders: { sj_number: string } | null } | null;
+  trips: { trip_number: string; delivery_orders: { sj_number: string | null } | null } | null;
   customers: { customer_name: string } | null;
   profiles: { full_name: string } | null;
 };

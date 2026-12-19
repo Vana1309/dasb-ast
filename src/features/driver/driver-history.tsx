@@ -44,7 +44,7 @@ function Shipment({
         <b>{customerPair(trip)}</b>
         <p className="mt-1">{cityPair(trip)}</p>
         <div className="mt-3 space-y-1 text-xs leading-5 text-slate-600">
-          <p>Nomor SJ · {sj?.sj_number ?? "Belum tersedia"}</p>
+          {sj?.sj_number && <p>Nomor SJ · {sj.sj_number}</p>}
           <p>Tanggal DN · {sj ? dateID(sj.sj_date) : "—"}</p>
           <NumberSummary order={sj} />
           <p>Trip · {trip.trip_number}</p>
@@ -248,7 +248,7 @@ export function DriverHistory({
           }}
         >
           <p className="text-sm">
-            {finishing.delivery_orders?.sj_number} · {customerPair(finishing)}
+            {finishing.delivery_orders?.sj_number || finishing.trip_number} · {customerPair(finishing)}
           </p>
           <Input name="receiver" label="Nama penerima" required maxLength={120} />
           <PhotoInput proof />

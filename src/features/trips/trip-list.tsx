@@ -69,7 +69,7 @@ type Trip = RoutedTrip &
     delivery_orders:
       | (ProofInfo &
           ShipmentNumbers & {
-            sj_number: string;
+            sj_number: string | null;
             sj_date: string;
             status: string;
             received_by: string | null;
@@ -138,7 +138,12 @@ function Details({ trip: t, showRoute = true }: { trip: Trip; showRoute?: boolea
         <p>
           Trip · {dateID(t.trip_date)} · {cityPair(t)}
         </p>
-        <p>Surat jalan · {order ? order.sj_number + " · DN " + dateID(order.sj_date) : "Belum terbit"}</p>
+        <p>
+          Surat jalan ·{" "}
+          {order
+            ? [order.sj_number, "DN " + dateID(order.sj_date)].filter(Boolean).join(" · ")
+            : "Belum terbit"}
+        </p>
         <TripPhotos id={t.id} order={order} />
         <NumberSummary order={order} />
         <p>DO No. · {order?.delivery_number || order?.sj_number || "—"}</p>
@@ -297,7 +302,7 @@ export function TripList({ role }: { role: Role }) {
         p_numbers: readNumbers(form),
         p_route: draft,
         p_trip_id: t.id,
-        p_sj_number: textValue(form, "sj"),
+        p_sj_number: textValue(form, "sj", false) || null,
         p_sj_date: textValue(form, "date"),
       });
     if (action === "numbers")
@@ -305,7 +310,7 @@ export function TripList({ role }: { role: Role }) {
     if (action === "invoice")
       await rpc("issue_invoice", {
         p_created_by: textValue(form, "created_by", false) || null,
-        p_notif_number: textValue(form, "notif_number", false) || null,
+        p_notif_number: textValue(form, "notif_number"),
         p_trip_id: t.id,
         p_route: draft,
         p_reference: textValue(form, "reference", false) || null,
@@ -438,7 +443,7 @@ export function TripList({ role }: { role: Role }) {
                 <td data-label="No. SJ & tanggal DN">
                   {order ? (
                     <>
-                      {order.sj_number}
+                      {order.sj_number || "Tanpa nomor SJ"}
                       <small>
                         {dateID(order.sj_date)}
                         {order.status === "draft" ? " · Draf" : ""}
@@ -568,7 +573,7 @@ export function TripList({ role }: { role: Role }) {
           {dialog.action === "issue" && !changedCities && <PricingSummary price={storedPricing(t)} />}
           {dialog.action === "numbers" && (
             <>
-              <p className="text-sm">Surat jalan · {t.delivery_orders?.sj_number}</p>
+              <p className="text-sm">{t.delivery_orders?.sj_number || t.trip_number}</p>
               {t.invoices && (
                 <p className="notice bg-amber-50 text-amber-900">
                   Invoice {t.invoices.invoice_number} sudah terbit. Perubahan akan tampil pada unduhan invoice
@@ -610,7 +615,13 @@ export function TripList({ role }: { role: Role }) {
                     placeholder="Nama pembuat (opsional)"
                     autoComplete="off"
                   />
-                  <Input label="NOTIF NO. (opsional)" name="notif_number" maxLength={100} />
+                  <Input
+                    label="Notif Number"
+                    name="notif_number"
+                    required
+                    pattern={".*\\S.*"}
+                    maxLength={100}
+                  />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -634,10 +645,10 @@ export function TripList({ role }: { role: Role }) {
           {dialog.action === "issue" && (
             <>
               <Input
-                label="Nomor surat jalan"
+                label="Nomor surat jalan klien (opsional)"
                 name="sj"
-                required
-                defaultValue={t.delivery_orders?.sj_number || "SJ-" + t.trip_number}
+                maxLength={100}
+                defaultValue={t.delivery_orders?.sj_number ?? ""}
               />
               <Input
                 label="Tanggal pengiriman fisik (DN)"

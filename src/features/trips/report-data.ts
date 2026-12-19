@@ -9,7 +9,7 @@ type Row = RoutedTrip & {
   shipping_cost: number;
   profiles: { full_name: string } | null;
   delivery_orders: {
-    sj_number: string;
+    sj_number: string | null;
     sj_date: string;
     status: string;
     delivery_number: string | null;

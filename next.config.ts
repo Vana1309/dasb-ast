@@ -32,6 +32,11 @@ const nextConfig: NextConfig = {
   },
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
   serverExternalPackages: ["pdfmake", "sharp"],
-  outputFileTracingIncludes: { "/api/documents/*/*": ["./node_modules/pdfmake/build/vfs_fonts.js"] },
+  outputFileTracingIncludes: {
+    "/api/documents/*/*": [
+      "./node_modules/pdfmake/build/pdfmake.js",
+      "./node_modules/pdfmake/build/vfs_fonts.js",
+    ],
+  },
 };
 export default nextConfig;

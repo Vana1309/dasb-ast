@@ -33,7 +33,7 @@ type Invoice = {
   invoice_date: string;
   total_amount: number;
   payment_status: string;
-  trips: { trip_number: string; delivery_orders: { sj_number: string; sj_date: string } | null };
+  trips: { trip_number: string; delivery_orders: { sj_number: string | null; sj_date: string } | null };
 };
 type Payment = { amount_paid: number; payment_date: string; invoices: { invoice_number: string } };
 export async function loadReport(month: string, db: SupabaseClient) {
@@ -57,7 +57,8 @@ export async function loadReport(month: string, db: SupabaseClient) {
       db,
     ),
     rows<{
-      sj_number: string;
+      id: number;
+      sj_number: string | null;
       sj_date: string;
       status: string;
       trips: { trip_number: string; invoices: { invoice_number: string; invoice_date: string } | null };
@@ -108,7 +109,7 @@ export function reportCsv(report: Report) {
     ["Pengiriman", "No. SJ", "Tanggal DN", "No. invoice", "Tanggal invoice"],
     ...report.deliveries.map((o) => [
       o.trips.trip_number,
-      o.sj_number,
+      o.sj_number ?? "",
       o.sj_date,
       o.trips.invoices?.invoice_number ?? "",
       o.trips.invoices?.invoice_date ?? "",
